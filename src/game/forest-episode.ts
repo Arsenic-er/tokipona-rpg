@@ -856,7 +856,7 @@ export class ForestEpisode {
     const say=(text:string,actions?:EpisodeResult['actions']):EpisodeResult=>({accepted:true,text,actions});
     if(!forestEpilogueReady(this.truth))return say('旧门的交接簿还缺记录。先完成碎片同步和实际配水，并在档案里记下位点方向；左侧检修路始终可以返回。');
     if(this.epilogueSealed){
-      if(choice==='epilogue:depart'){this.travel('settlement',810);return say('旧门沿干燥检修坡接回聚落。分配、动物迁徙和碎片记录保留；可找工务人说明，再决定何时收下这段旅程的结语。');}
+      if(choice==='epilogue:depart'){this.travel('settlement',810);return say('你顺着干燥的检修坡回到聚落。该把旧水渠的事告诉工务人了。');}
       return say(this.epilogueNotes,[{id:'epilogue:depart',label:'沿旧门返回聚落'}]);
     }
     if(choice==='epilogue:review'&&!hasEpilogueFlag(this.truth,'reviewed'))this.markEpilogue('reviewed');
@@ -866,7 +866,7 @@ export class ForestEpisode {
         {eventId:'episode.epilogue.quest',type:'quest_stage_set',payload:{questId:'ch01_underground_water_allocation',stageId:'completed',
           stageOrdinal:(this.truth.quests.ch01_underground_water_allocation?.stageOrdinal??0)+1}},
       ]);
-      return say('你在交接簿中留下本次分配和残缺方向，收好原碎片，卸下旧门内侧的门闩。这里的有限选择已经封存，仍需回村交代；不会因此得到新的力量。',[{id:'epilogue:depart',label:'沿旧门返回聚落'}]);
+      return say('你把配水的安排和辨出的方向记在簿上，收起碎片，抽开门闩。旧门通了。',[{id:'epilogue:depart',label:'沿旧门返回聚落'}]);
     }
     return say(this.allocationSummary+SITE_LEAD_TEXT+'成年动物与幼体的迁徙记录仍在。修复没有抹去旧改道的代价；封存本次记录后，可以拆下内侧门闩回村。',
       [{id:hasEpilogueFlag(this.truth,'reviewed')?'epilogue:seal':'epilogue:review',label:hasEpilogueFlag(this.truth,'reviewed')?'封存本次选择并打开旧门':'核对本次分配与碎片记录'}]);
@@ -889,10 +889,9 @@ export class ForestEpisode {
     const say=(text:string,actions?:EpisodeResult['actions']):EpisodeResult=>({accepted:true,text,actions,speaker:'工务人'});
     if(!this.epilogueSealed||!this.hasLead('worker'))return say('先封存地下记录，再说明旧改道和这次分配取舍；现在仍可继续调查。');
 
-    return say(this.allocationSummary+
-      (this.returnObserved?'你把这次回访写进了旅途笔记。水路暂时有了安排，但被移走的代价仍需有人承担。森林之外还有断开的位点，你可以留下继续查证，也可以为以后的旅途做准备。':
-      '这不是最后的修复。饮水、湿地和来往补给，总得有人继续照看。你带回的旧账我们已经知道，接下来不能再把代价藏起来。准备好把这次调查记作一段结束了吗？')+
-      '原碎片仍在你手中；床位和旧练习照常保留，没有额外报酬或能力奖励。',
+    return say(this.returnObserved
+      ? '碎片你收好。要去找林子外头那些刻印，就带着它。想多待几天也行，你那张床还留着。'
+      : '旧账我记下了。以后再动水渠，得叫上游下游的人都来。你那本笔记，这一页可以写完了吧？',
       this.returnObserved?[{id:'epilogue:recap',label:'重读本次回访结语'}]:[{id:'epilogue:return',label:'记下回访与下一段旅程'}]);
   }
   hasLead(flag:SiteLeadFlag):boolean{return hasSiteLead(this.truth,flag);}
@@ -929,11 +928,17 @@ export class ForestEpisode {
     }
     if(!this.hasLead('recorded'))return say('先在地下档案把位点索引的残缺方向记下来。');
     if(target==='worker'){
-      if(choice==='lead:report')this.markLead('worker');
-      return say(this.allocationSummary+(this.hasLead('worker')?
-        '原来旱季改道的账还留着。我们不能只说水轮修好了，就装作下游没有承受代价。这次分配我记下了，往后要修哪里，还得让受影响的人一起商量。远方的刻线我看不懂，你可以带去问隐士。':
-        '你从地下带回了记录？说说旧水路为什么改过，以及这次你让哪一路优先。')+
-        (this.allocationMode==='wetland_priority'?'分时取水牌先留着，田里的水还得想办法。':''),
+      const firstReport = choice === 'lead:report' && !this.hasLead('worker');
+      if (firstReport) this.markLead('worker');
+      const waterNews: Record<AllocationMode, string> = {
+        settlement_priority: '村里的田有水了，可湿地的水还在退。得留心那边的兽群往哪儿走。',
+        wetland_priority: '湿地总算有水了。村口的分时取水牌还得挂着，田里的水也得省着用。',
+        road_trade_priority: '商路有水了，药材和盐能运过来。村里和湿地都只分到一点水。',
+      };
+      const reply = firstReport ? waterNews[this.allocationMode] + ' 那些刻线我认不得，你拿给隐士看看。'
+        : this.hasLead('worker') ? '水渠的事我记下了。你还有什么想问的？'
+        : '你找到旧水账了？跟我说说，那年水改去了哪儿？这回你先给哪边放了水？';
+      return say(reply,
         this.hasLead('worker')?(this.epilogueSealed?[{id:'epilogue:recap',label:this.returnObserved?'重读本次回访结语':'查看回访结语'}]:undefined):[{id:'lead:report',label:'说明旧改道与本次取舍'}],'工务人');
     }
     if(choice==='lead:interpret')this.markLead('hermit');

@@ -4,6 +4,16 @@
 
 
 
+## 2026-12-02 CPU 服务器恢复与回村交互
+
+代码从 `codex/server-resume-mill-valley` 的 `741ce9f` 恢复，私有素材从 `codex/glyph-activation-assets-v0.1` 的 `75b2023` 恢复。两个检出目录为同级的 `toki-pona` 和 `tokipona-asset`。按锁文件安装依赖后，运行 `bash scripts/server/pnpm.sh run assets:dev-sync` 可校验人物、森林背景和工务人头像。服务器 tmux 会话 `tokipona-dev` 从代码仓运行 `bash scripts/server/pnpm.sh exec vite --config desktop/vite.config.ts --host 127.0.0.1 --port 5175 --strictPort`。电脑经 SSH 转发访问第一章 `/chapter-one.html`。
+
+工务人第一次听到汇报时会按实际配水选择谈到庄稼和兽群、湿地和取水牌，或药盐商路。再来交谈时他记得已经听过。旅途笔记保留配水明细。地下开门、返村与工务人结语的提示也已缩短。
+
+新增浏览器连续回归从正常游玩所得的配水前存档起步，在同一存档完成分水、记录位点、封存、返村和汇报。重载后需要玩家主动记下结语，之后重读只产生一次回访记录。服务器开场另行验证了人物移动、私有背景与人物图集加载、地图打开。测试输出在服务器 `.codex-tmp/cpu-resume/`。
+
+完整三小时认证仍在旧路线的 N07 直接返回聚落处收到 `underground_handoff_required`。下一步需要把正式认证里的地下交接接到可玩的章节路线，并复核后续时长、学习及资格断言。
+
 ## 2026-10-20 Windows 试玩交付
 
 用户允许本机接收最新版 EXE；全部构建与测试仍在服务器。交付游戏代码 `0056ba8`，包含前两轮交互改动。包内回归发现工务人头像被桌面资源白名单遗漏，补上精确路径和可选打包步骤，新增测试先失败后通过，重新构建后全部 25 条包内浏览器回归与 7 条桌面契约通过。最终 EXE 包内 77 文件一致、43 资源实际加载、NSIS／7z 完整性通过；不冒称 Windows 原生运行或完整章节认证。

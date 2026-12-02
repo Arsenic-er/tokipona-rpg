@@ -43,6 +43,21 @@ describe('earned forest-site directions and non-rewarding conversations',()=>{
   expect(done.session.eventLedger.filter(e=>e.eventId==='episode.forest_site_lead_revealed')).toHaveLength(1);
   writeFileSync(dir+'/recorded-'+mode+'.json',JSON.stringify(done));
  });
+ it.each([
+  ['settlement_priority', '湿地的水还在退'],
+  ['wetland_priority', '分时取水牌'],
+  ['road_trade_priority', '药材和盐'],
+ ] as const)('%s gives the worker distinct news only on the first report', (mode, detail) => {
+  const game = ready(mode);
+  record(game);
+  returnToVillage(game);
+  act(game, 'worker');
+  expect(game.interact('worker', 'lead:report').text).toContain(detail);
+  const reported = game.toSave();
+  const restored = ForestEpisode.restore(reported);
+  expect(restored.interact('worker').text).not.toContain(detail);
+  expect(restored.toSave()).toEqual(reported);
+ });
  it.each(['worker-first','hermit-first'])('%s supports normal backtracking and keeps old calibration available',order=>{
   const g=ready();record(g);const old=resources(g);returnToVillage(g);
   const worker=()=>{act(g,'worker');expect(g.hasLead('worker')).toBe(false);g.interact('worker','lead:report');expect(g.hasLead('worker')).toBe(true);
