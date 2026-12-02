@@ -43,6 +43,35 @@ describe('embedded return channel preserves canonical boundaries',()=>{
     expect(g.state.returnFlow).toEqual(water);expect(g.hasFlow('restored')).toBe(true);
     expect(ForestEpisode.restore(g.toSave()).toSave()).toEqual(g.toSave());unchanged(g,before);
   },30000);
+  it('digs and grades a side channel, physically restores both outlets and keeps the tool-only route on reload',()=>{
+    let g=ForestEpisode.restore(ready);const before=g.sessionState;
+    act(g,'return-channel-road');expect(act(g,'flow-inspect').actions?.some(a=>a.id==='mud:loosen')).toBe(true);
+    act(g,'flow-inspect','mud:loosen');act(g,'flow-clear');act(g,'flow-seal');
+    expect(g.hasFlow('intake')||g.hasFlow('graded')).toBe(false);
+    act(g,'flow-gate');const partial=g.toSave();g=ForestEpisode.restore(partial);expect(g.toSave()).toEqual(partial);
+    expect(g.state.returnFlow!.mudCut!.water.supplied).toBe(0);
+    act(g,'flow-seal');tick(g,200);expect(g.hasFlow('restored')).toBe(false);
+    act(g,'flow-clear');tick(g,70);const flowing=g.toSave();g=ForestEpisode.restore(flowing);tick(g,1400);
+    const water=g.state.returnFlow!;expect(water.mudCut!.water.escaped).toBeGreaterThan(30);
+    expect(water.supply.escaped).toBeGreaterThan(30);expect(water.meadow.escaped).toBeGreaterThan(30);
+    expect(g.hasFlow('gate')||g.hasFlow('sealed')||g.hasFlow('cleared')).toBe(false);
+    expect(g.hasFlow('restored')).toBe(true);expect(g.sessionState.quests.ch01_return_flow?.stageId).toBe('completed');
+    expect(g.sessionState.world.flags['region:valley_prologue:return_flow_solution_id']?.value).toBe('return_flow.clear_mud');
+    expect(g.sessionState.world.flags['region:valley_prologue:wet_meadow_restored']?.value).toBe(true);
+    const finished=g.toSave();expect(ForestEpisode.restore(finished).toSave()).toEqual(finished);unchanged(g,before);
+    const forged=g.toSave();delete forged.physical.returnFlow!.mudCut;expect(()=>ForestEpisode.restore(rehash(forged))).toThrow();
+    act(g,'flow-depth');expect(g.state.place).toBe('wetland');act(g,'return');expect(g.hasFlow('restored')).toBe(true);
+    // The optional lesson must accept the route actually used, not manufacture an overflow repair.
+    act(g,'flow-spout','force:open');g.interact('flow-spout','force:observe');tick(g,240);
+    g.interact('flow-spout','force:attune');g.interact('flow-spout','force:predict:wawa:more');tick(g,120);
+    expect(g.hasForce('completed')).toBe(true);expect(g.sessionState.learning.words.wawa.learningState).toBe('grounded');
+    expect(ForestEpisode.restore(g.toSave()).toSave()).toEqual(g.toSave());
+  },30000);
+  it('disallows switching a partially repaired original channel into a duplicate solution',()=>{
+    const g=ForestEpisode.restore(ready);act(g,'return-channel-road');act(g,'flow-inspect');act(g,'flow-gate');
+    expect(act(g,'flow-inspect','mud:loosen').actions).toBeUndefined();expect(g.hasFlow('loosened')).toBe(false);
+    expect(g.state.returnFlow!.mudCut).toBeUndefined();
+  });
   it('rejects a duplicated supply or state without entry evidence',()=>{
     const g=ForestEpisode.restore(ready);act(g,'return-channel-road');tick(g,20);
     const bad=g.toSave();bad.physical.returnFlow!.spilled++;expect(()=>ForestEpisode.restore(rehash(bad))).toThrow();

@@ -4,7 +4,7 @@ export const SITE_ARCHIVE_HISTORY='档案记着一次旱季：部分居民与议
 export const LEAD_FLAGS=['inspected','recorded','worker','hermit'] as const;
 export type SiteLeadFlag=typeof LEAD_FLAGS[number];
 export const SITE_LEAD_TEXT='索引中的森林刻印与原碎片吻合。数条断续刻线朝森林之外延伸，其中一组指向开阔地；末端的名称和距离已经磨损。它们更像其他失联位点的方向记录，不是能够直接抵达的坐标。';
-export const SITE_LEAD_HERMIT='这不是一张完整的地图。森林碎片只认出了与自己相连的一小段旧网，断线另一头的位点还没有回应。媒介能帮助你看见这些关系，不能替你理解语言，也不能替你支付 MP。那些地方是否仍然安全，我不知道；重新接通旧网，也可能唤醒仍在运作的危险系统。带着记录慢慢查证，何时离开由你决定。';
+export const SITE_LEAD_HERMIT='你看，森林碎片只认得连着它的这一小段旧网。线到这儿就断了，那头没回应。媒介能让你看见这些线，词还得自己学。那头安不安全，我不知道。真要接上，当心把危险的旧机关也唤醒了。收好记录，什么时候去，你自己拿主意。';
 const prefix='global:forest.episode.lead.';
 const region='region:valley_prologue:';
 export const hasSiteLead=(s:GameSessionState,f:SiteLeadFlag):boolean=>s.world.flags[prefix+f]?.value===true;

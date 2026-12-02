@@ -59,8 +59,9 @@ test('touch directions: portrait inspection, rotate, record once and paused jour
 });
 test('old practice remains accessible after the new hermit conversation',async({page:p})=>{
  await start(p,'hermit-ready.json');const before=await saved(p);await open(p);await action(p,'请隐士解读位点记录');
+ await expect(p.locator('[data-ep="talk-note"]')).toHaveText('施法仍消耗自己的 MP。');
  const discussed=await saved(p);await action(p,'继续原来的两词校准');expect(resources(await saved(p))).toEqual(resources(before));
  expect((await saved(p)).session).toEqual(discussed.session);
- await expect(p.locator('.ep-talk')).not.toContainText('这不是一张完整的地图');await action(p,'继续');await open(p);
+ await expect(p.locator('.ep-talk')).not.toContainText('那头没回应');await expect(p.locator('.ep-talk')).not.toContainText('施法仍消耗自己的 MP。');await action(p,'继续');await open(p);
  await expect(p.getByRole('button',{name:'再谈远方位点',exact:true})).toBeVisible();await reload(p);
 });

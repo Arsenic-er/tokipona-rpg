@@ -56,7 +56,7 @@ root.innerHTML = `<canvas width="640" height="360" tabindex="0" data-surface="ga
     <nav><button data-ep="journal">任务日志 J</button><button data-ep="mute" aria-pressed="false">声音 开</button><button data-ep="pause">暂停 Esc</button></nav></header>
   <output class="ep-prompt" data-ep="prompt"></output><output class="ep-status" data-ep="save"></output>
   <aside class="ep-bubble" data-ep="bubble" role="status" aria-label="物品反馈" aria-live="polite" aria-atomic="true" hidden><small>旅途见闻</small><p></p></aside>
-  <dialog class="ep-talk" aria-label="人物对话"><figure class="ep-portrait" hidden></figure><div class="ep-talk-content"><h2></h2><p></p><div class="ep-actions"></div><small class="ep-talk-help" hidden>Enter 确认当前选项 · Esc 暂别</small></div></dialog>
+  <dialog class="ep-talk" aria-label="人物对话"><figure class="ep-portrait" hidden></figure><div class="ep-talk-content"><h2></h2><p></p><small data-ep="talk-note" hidden></small><div class="ep-actions"></div><small class="ep-talk-help" hidden>Enter 确认当前选项 · Esc 暂别</small></div></dialog>
   <dialog class="ep-journal" aria-label="章节笔记"><h2>水轮与碎片 · 任务日志</h2><p data-ep="notes"></p><div class="ep-actions"><button data-ep="close-notes">回到旅途</button><button data-ep="backup">导出存档</button></div></dialog>
   <dialog class="ep-pause" aria-label="暂停"><h2>暂停</h2><p>A/D 或方向键移动，按住从走加速到跑；空格/W 跳跃。E 与身边的人或物互动。滚轮缩放，鼠标轻微带动视野，0 恢复镜头。J 看笔记。对话和离开窗口时暂停。</p><p>每个重要步骤与场景切换自动保存。临时旅程不改主进度。</p><div class="ep-actions"><button data-ep="resume">继续游戏</button><button data-ep="retry-save">重试保存</button><button data-ep="new-practice">临时重玩</button></div></dialog>
   <dialog class="ep-ending" aria-label="小章节结算"><h2>水轮与碎片 · 小节完成</h2><p data-ep="ending"></p><div class="ep-actions"><button data-ep="free-roam">继续在本地走走</button><button data-ep="ending-backup">导出存档</button><button data-ep="ending-practice">临时重玩</button></div><p>这是第一章的一个可玩小节，不是三小时完整第一章。蓄水室可经校准层、虹吸和升降机抵达顶层，放下回流道永久梯后返回工坊；旧矿道和其他位点尚未开放。</p></dialog>
@@ -142,6 +142,9 @@ function renderResult(result: EpisodeResult, target: EpisodeTarget): void {
   talk.dataset.advance = String(presentation === 'worker-dialogue' && !result.choice && !result.actions?.length);
   talk.querySelector('h2')!.textContent = result.speaker ?? '旅途见闻';
   talk.querySelector('p')!.textContent = result.text;
+  const note = get('talk-note');
+  note.textContent = result.systemNote ?? '';
+  note.hidden = !result.systemNote;
   const actions = talk.querySelector('.ep-actions')!; actions.replaceChildren();
   const button = (text: string, fn: () => void) => { const b = document.createElement('button'); b.textContent = text; b.onclick = fn; actions.append(b); return b; };
   if (result.choice === 'work') button('答应维修，换取落脚', () => choose('accept'));
@@ -379,7 +382,7 @@ function notes(): string {
     game.hasRoom('siphon_primed') ? '虹吸已通水 · 接水槽实际达到刻度，右侧下站可启用水力升降机；也可沿原检修梯返回。' : '',
     game.hasRoom('lift_arrived') ? '顶层停靠 · 检查点已保存，不恢复 MP。升降机可双向乘坐；平台不在时先呼叫，靠站后再按 E。左侧绞盘控制回流道永久梯。' : '',
     game.hasRoom('return_open') ? '永久捷径 · 顶层中间出口通往工坊回流道，工坊可沿梯回访顶层。上层水路已可用；碎片、MP 和已有奖励不变。' : '',
-    game.hasFlow('entered') ? '回流湿地 · 顶层支渠可往返。先读检修牌，再扶闸、补密封、清导管；自然水实际穿过两路渠道，关闭面板才能继续流动。' : '',
+    game.hasFlow('entered') ? '回流湿地 · '+(game.hasFlow('loosened')?'走旁渠：铲出松泥，垫平坡板，再清开进水口。':game.hasFlow('gate')||game.hasFlow('sealed')||game.hasFlow('cleared')?'修主渠：扶正闸板，补上接缝，清通双路导管。':'读检修牌。可以修旧闸，也可以从旁边挖开淤泥引水。')+'两处水尺分别通向聚落和湿地。' : '',
     game.hasFlow('restored') ? '持续变化 · 聚落与湿地供水已经修复，回村可见公共水口通水；材料补丁和维修结果永久保存，普通水粒离开场景时冻结。' : '',
     game.hasFlow('observed') ? '水量回看 · 已查看两路标尺。这是局部观察，不是正式回访资格；旧渠口通往湿地迁徙浅滩，出水口旁可以观察测力器。沿浅滩可前往地下秩序节点的档案前厅；旧矿道仍未开放。' : '',
     game.hasForce('observed') ? '力度注音 · wawa：强、有力、能量／力量。测力器先后施加两档同方向作用，稳态偏移不同；不是尺寸、水量或方向的改变。只有主动回忆、预测并验证后才记录场景理解，修渠和动物事件不算学习证据。' : '',

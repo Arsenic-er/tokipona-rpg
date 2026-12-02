@@ -9,7 +9,7 @@ import { FORCE_STUDY } from '../world/forest-force-study';
 import { MOTION_STUDY } from '../world/forest-motion-study';
 import { LENGTH_STUDY } from '../world/forest-length-study';
 import { migrationBody, wetlandGround, orderNodeSolid } from '../world/forest-wetland-migration';
-import { RETURN_CHANNEL_PORTS, returnChannelControls, returnChannelRates } from '../world/forest-return-channel';
+import { MUD_CUT_PORT, mudCutControls, RETURN_CHANNEL_PORTS, returnChannelControls, returnChannelRates } from '../world/forest-return-channel';
 import type { ForestCameraState } from '../runtime/forest-camera';
 import type { ForestOpeningPublicView } from './forest-opening-view';
 import { forestMaterialColor } from './forest-material-texture';
@@ -538,24 +538,33 @@ export class ForestEpisodeRenderer {
   }
   private returnChannel(ctx:CanvasRenderingContext2D,game:ForestEpisode):void{
     const s=game.state.returnFlow!;const rates=returnChannelRates(s);
-    for(const part of ['upstream','supply','meadow'] as const){
-      const o=RETURN_CHANNEL_PORTS[part],controls=returnChannelControls(part,game.flowControls);
+    const flowControls=game.flowControls;
+    const lanes:{o:{x:number;y:number};controls:ReturnType<typeof returnChannelControls>;water:typeof s.upstream;mud:boolean}[]=(['upstream','supply','meadow'] as const).map(part=>({
+      o:RETURN_CHANNEL_PORTS[part],controls:returnChannelControls(part,flowControls),water:s[part],mud:false,
+    }));
+    if(s.mudCut&&flowControls.mud)lanes.push({o:MUD_CUT_PORT,controls:mudCutControls(flowControls.mud),water:s.mudCut.water,mud:true});
+    for(const {o,controls,water,mud} of lanes){
       ctx.fillStyle='#10231f';ctx.fillRect(o.x,o.y,160,48);
       for(let y=0;y<48;y++)for(let x=0;x<160;x++){
         if(episodeWaterSolid(x,y,controls)){
-          const rgb=forestMaterialColor(M.stone,x+o.x,y+o.y);
+          const rgb=forestMaterialColor(mud&&x>=79&&x<=88&&!controls.cleared?M.soil:M.stone,x+o.x,y+o.y);
           ctx.fillStyle='rgb('+rgb.join(',')+')';
-        }else if(s[part].cells[y*160+x])ctx.fillStyle=(x+y)%9===0?'#8fb7b6':'#50838c';
+        }else if(water.cells[y*160+x])ctx.fillStyle=(x+y)%9===0?'#8fb7b6':'#50838c';
         else continue;
         ctx.fillRect(o.x+x,o.y+y,1,1);
       }
       this.timber(ctx,o.x-3,o.y+48,166,3);
     }
     // The port coupling is explicit mechanical routing, not extra simulated water.
-    ctx.strokeStyle=game.hasFlow('sealed')?'#809279':'#9b7351';ctx.lineWidth=3;
+    if(flowControls.mud?.graded){
+      ctx.strokeStyle='#7e8170';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(239,188);ctx.lineTo(245,194);ctx.lineTo(245,317);ctx.stroke();
+    }
+    ctx.strokeStyle=game.hasFlow('sealed')||flowControls.mud?.graded?'#809279':'#9b7351';ctx.lineWidth=3;
     ctx.beginPath();ctx.moveTo(239,251);ctx.lineTo(245,251);ctx.lineTo(245,317);ctx.stroke();
     ctx.beginPath();ctx.moveTo(245,249);ctx.lineTo(253,249);ctx.moveTo(245,317);ctx.lineTo(253,317);ctx.stroke();
-    for(const [x,flag,top] of [[144,'gate',232],[208,'sealed',255],[272,'cleared',358]] as const){
+    const stations=flowControls.mud?[[144,'dug',184],[208,'graded',192],[272,'intake',358]] as const:
+      [[144,'gate',232],[208,'sealed',255],[272,'cleared',358]] as const;
+    for(const [x,flag,top] of stations){
       ctx.fillStyle='#5b6555';ctx.fillRect(x,top,1,398-top);
       this.timber(ctx,x-7,384,15,3);
       ctx.fillStyle=game.hasFlow(flag)?'#9cab7f':'#b79368';ctx.fillRect(x-2,380,5,3);
