@@ -67,6 +67,31 @@ describe('embedded return channel preserves canonical boundaries',()=>{
     expect(g.hasForce('completed')).toBe(true);expect(g.sessionState.learning.words.wawa.learningState).toBe('grounded');
     expect(ForestEpisode.restore(g.toSave()).toSave()).toEqual(g.toSave());
   },30000);
+  it('shows the next unfinished task on each route, including after a reload',()=>{
+    const start=()=>{
+      const g=ForestEpisode.restore(ready);act(g,'return-channel-road');
+      expect(g.objective).toContain('检修牌');act(g,'flow-inspect');
+      expect(g.objective).toMatch(/修.*旧闸.*旁渠/);return g;
+    };
+    let main=start();
+    // The old route permits the three repairs in any order, including seal first.
+    act(main,'flow-seal');expect(main.objective).toContain('扶正溢流闸');expect(main.objective).not.toContain('旁渠');
+    main=ForestEpisode.restore(main.toSave());expect(main.objective).toContain('扶正溢流闸');
+    act(main,'flow-gate');expect(main.objective).toContain('清理双路导管');
+    act(main,'flow-clear');expect(main.objective).toContain('等水');expect(main.hasFlow('restored')).toBe(false);
+    tick(main,1800);expect(main.objective).toContain('双路水量标尺');
+    act(main,'flow-gauge');expect(main.objective).toContain('旧渠口');
+    act(main,'flow-depth');expect(main.objective).toContain('旧巢');
+
+    let mud=start();act(mud,'flow-inspect','mud:loosen');expect(mud.objective).toContain('铲走');
+    act(mud,'flow-gate');mud=ForestEpisode.restore(mud.toSave());
+    expect(mud.objective).toContain('坡板垫平');expect(mud.objective).not.toMatch(/溢流闸|密封|导管/);
+    act(mud,'flow-seal');expect(mud.objective).toContain('进水口');
+    act(mud,'flow-clear');expect(mud.objective).toContain('等水');tick(mud,1800);
+    // Reading the gauges is optional: entering the wetland replaces all repair prompts.
+    expect(mud.objective).toContain('双路水量标尺');act(mud,'flow-depth');expect(mud.hasFlow('observed')).toBe(false);
+    expect(mud.objective).toContain('旧巢');expect(mud.objective).not.toContain('水量标尺');
+  },30000);
   it('disallows switching a partially repaired original channel into a duplicate solution',()=>{
     const g=ForestEpisode.restore(ready);act(g,'return-channel-road');act(g,'flow-inspect');act(g,'flow-gate');
     expect(act(g,'flow-inspect','mud:loosen').actions).toBeUndefined();expect(g.hasFlow('loosened')).toBe(false);

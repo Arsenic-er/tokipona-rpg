@@ -71,6 +71,12 @@ test('mud-cut route: select the side cut, dig, grade, divert, then walk to the w
   await use(p,138,'旁渠淤泥');await close(p);
   const dug=await saved(p);expect(flag(dug,'dug')).toBe(true);expect(dug.physical.returnFlow.mudCut.water.supplied).toBe(0);
   await p.reload();await expect(canvas(p)).toHaveAttribute('data-ready','true');
+  await p.keyboard.press('j');
+  const journal=p.getByRole('dialog',{name:'章节笔记',exact:true});
+  await expect(journal).toBeVisible();
+  await expect(journal.locator('[data-ep="notes"]')).toHaveText(/^把旁渠翘起的坡板垫平/);
+  await expect(journal).not.toContainText(/扶正(?:溢流闸|闸板)/);
+  await journal.getByRole('button',{name:'回到旅途',exact:true}).click();
   await use(p,202,'旁渠坡板');await close(p);await use(p,266,'旁渠进水口');await close(p);
   await advance(p,18000);await expect(canvas(p)).toHaveAttribute('data-return-flow','restored');
   await use(p,338,'双路水量标尺');const wet=await saved(p);

@@ -1253,8 +1253,21 @@ export class ForestEpisode {
       if(this.hasMigration('cleared'))return '出口已疏通；退到旧巢左边的观察处，停留片刻，让成年动物和幼体通过';
       if(this.hasMigration('entered'))return '在左岸观察旧巢和幼体足迹，再用岸上的牵引绳疏通迁徙出口';
       if(this.hasFlow('observed'))return '两路分流已恢复；从回流渠右侧旧渠口调查湿地变化，也可回村查看水口';
-      if(this.hasFlow('restored'))return '两路供水已稳定；靠近回流渠水量标尺，确认聚落和湿地的实际变化';
-      if(this.hasFlow('entered'))return '查看检修牌，扶正溢流闸、补密封、清导管；观察两路水量稳定后再读标尺';
+      if(this.hasFlow('restored'))return '两路水流稳了，去读双路水量标尺。也可以直接从右侧旧渠口去湿地。';
+      if(this.hasFlow('entered')){
+        if(!this.hasFlow('inspected'))return '看看回流渠入口的检修牌。';
+        if(this.hasFlow('loosened')){
+          if(!this.hasFlow('dug'))return '沿旁渠往右，把撬松的淤泥铲走。';
+          if(!this.hasFlow('graded'))return '把旁渠翘起的坡板垫平，让水能流向两道出水槽。';
+          if(!this.hasFlow('intake'))return '清开旁渠进水口，把上游的水引过来。';
+        }else{
+          if(!this.hasFlow('gate')&&!this.hasFlow('sealed')&&!this.hasFlow('cleared'))return '可以动手修旧闸，也可以在检修牌旁撬开旁渠。';
+          if(!this.hasFlow('gate'))return '去扶正溢流闸。';
+          if(!this.hasFlow('sealed'))return '修补分流口的密封。';
+          if(!this.hasFlow('cleared'))return '清理双路导管，让水流向两边。';
+        }
+        return '在回流渠等水流到两边，留意双路水量标尺。';
+      }
       if(this.hasRoom('reported'))return '高位水路已交接；沿永久梯回到顶层，从支渠前往回流湿地';
       if(this.hasRoom('exited'))return '已沿回流道返回工坊；回聚落告诉工务人水路的变化';
       if(this.hasRoom('return_open'))return '回流道永久梯已放下；从顶层出口返回工坊，或乘升降机回访下层';
