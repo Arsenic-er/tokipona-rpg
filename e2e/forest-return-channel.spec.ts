@@ -64,6 +64,31 @@ test('return channel: real split flow, paused repair restore, backtracking and p
   await p.screenshot({path:resolve(dir,'village-supply.png')});const village=await saved(p);writeFileSync(resolve(dir,'browser-village.json'),JSON.stringify(village));
   expect(resources(village)).toEqual(resources(before));expect(errors).toEqual([]);
 });
+test('mud-cut route: select the side cut, dig, grade, divert, then walk to the wetland',async({page:p})=>{
+  test.setTimeout(150000);const errors:string[]=[];p.on('pageerror',e=>errors.push(e.message));
+  await start(p,'entry-ready.json');const before=await saved(p);
+  await use(p,78,'回流渠检修牌');await p.getByRole('button',{name:'改走旁渠，用铁钎松泥'}).click();await close(p);
+  await use(p,138,'旁渠淤泥');await close(p);
+  const dug=await saved(p);expect(flag(dug,'dug')).toBe(true);expect(dug.physical.returnFlow.mudCut.water.supplied).toBe(0);
+  await p.reload();await expect(canvas(p)).toHaveAttribute('data-ready','true');
+  await p.keyboard.press('j');
+  const journal=p.getByRole('dialog',{name:'章节笔记',exact:true});
+  await expect(journal).toBeVisible();
+  await expect(journal.locator('[data-ep="notes"]')).toHaveText(/^把旁渠翘起的坡板垫平/);
+  await expect(journal).not.toContainText(/扶正(?:溢流闸|闸板)/);
+  await journal.getByRole('button',{name:'回到旅途',exact:true}).click();
+  await use(p,202,'旁渠坡板');await close(p);await use(p,266,'旁渠进水口');await close(p);
+  await advance(p,18000);await expect(canvas(p)).toHaveAttribute('data-return-flow','restored');
+  await use(p,338,'双路水量标尺');const wet=await saved(p);
+  expect(wet.session.state.world.flags['region:valley_prologue:return_flow_solution_id']?.value).toBe('return_flow.clear_mud');
+  expect(wet.physical.returnFlow.mudCut.water.escaped).toBeGreaterThan(0);
+  expect(wet.physical.returnFlow.supply.escaped).toBeGreaterThan(0);expect(wet.physical.returnFlow.meadow.escaped).toBeGreaterThan(0);
+  expect(flag(wet,'gate')||flag(wet,'sealed')||flag(wet,'cleared')).toBe(false);
+  expect(resources(wet)).toEqual(resources(before));await close(p);
+  await p.screenshot({path:resolve(dir,'mud-cut-two-outlets.png')});
+  await use(p,456,'通向地下的旧渠口');await expect(canvas(p)).toHaveAttribute('data-place','wetland');
+  expect(errors).toEqual([]);
+});
 test('touch return channel: arbitrary repair order, orientation, persisted flow and no automatic language reward',async({browser})=>{
   test.setTimeout(150000);const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   const p=await context.newPage(),errors:string[]=[];p.on('pageerror',e=>errors.push(e.message));

@@ -123,14 +123,16 @@ const CHECKS = ['job', 'timber', 'brace', 'cleared', 'repaired', 'medium', 'rout
 export type EpisodeFlag = typeof CHECKS[number];
 const ROOM_FLAGS=['entered','echo','valve_seen','valve_tool','valve_filled','upper_seen','siphon_left','siphon_right','siphon_tool','siphon_primed','lift_open','lift_arrived','return_open','exited','reported'] as const;
 type RoomFlag=typeof ROOM_FLAGS[number];
-const FLOW_FLAGS=['entered','inspected','gate','sealed','cleared','restored','observed'] as const;
+const FLOW_FLAGS=['entered','inspected','gate','sealed','cleared','loosened','dug','graded','intake','restored','observed'] as const;
 type FlowFlag=typeof FLOW_FLAGS[number];
 const MIGRATION_FLAGS=['entered','seen','nest','young','cleared','resolved','node_entered','archive'] as const;
 type MigrationFlag=typeof MIGRATION_FLAGS[number];
 const FORCE_FLAGS=['entered','observed','attuned','predicted','completed'] as const;
 type ForceFlag=typeof FORCE_FLAGS[number];
 const MIGRATION_REGION = PROLOGUE_RETURN_FLOW_REGION_ID;
-const FLOW_SOLUTION='return_flow.repair_overflow';
+const MUD_WORK_LABELS:Partial<Record<EpisodeTarget,string>>={
+  'flow-gate':'旁渠淤泥','flow-seal':'旁渠坡板','flow-clear':'旁渠进水口',
+};
 export function episodeGround(place: EpisodePlace, x: number, profile?: EpisodeTerrainProfile): number {
   if (place==='wetland') return wetlandGround(x);
   if (place==='order-node') return 336;
@@ -187,7 +189,7 @@ export interface ForestEpisodeSave {
   schema: 'tokipona.forest-waterwheel-episode.v0.1';
   openingChecksum: string; session: GameSessionSave; physical: EpisodePhysical; checksum: string;
 }
-export interface EpisodeResult { accepted: boolean; text: string; speaker?: string; choice?: 'work' | 'predict' | 'recall' | 'calibrate' | 'window' | 'calibration' | 'siphon' | 'force-recall' | 'water-recall' | 'motion-recall' | 'length-recall' | 'length-cast' | 'node-motion-recall' | 'node-motion-cast' | 'node-energy-recall' | 'node-energy-cast' | 'node-water-recall' | 'node-water-cast' | 'archive-rig';
+export interface EpisodeResult { accepted: boolean; text: string; systemNote?: string; speaker?: string; choice?: 'work' | 'predict' | 'recall' | 'calibrate' | 'window' | 'calibration' | 'siphon' | 'force-recall' | 'water-recall' | 'motion-recall' | 'length-recall' | 'length-cast' | 'node-motion-recall' | 'node-motion-cast' | 'node-energy-recall' | 'node-energy-cast' | 'node-water-recall' | 'node-water-cast' | 'archive-rig';
   actions?: readonly { id: string; label: string }[];
   resumeWorld?: boolean;
 }
@@ -245,6 +247,7 @@ export class ForestEpisode {
   get targets(){return EPISODE_TARGETS[this.physical.place].filter(t=>
     (t.id!=='archive-road'||this.epilogueSealed)&&
     ((t.id!=='cistern-shortcut'&&t.id!=='return-channel-road')||this.hasRoom('return_open'))).map(t=>
+      this.physical.place==='return-channel'&&this.hasFlow('loosened')&&MUD_WORK_LABELS[t.id]?{...t,label:MUD_WORK_LABELS[t.id]!}:
       t.id==='node-exit'&&this.epilogueSealed?{...t,label:'通往聚落的旧门'}:
       t.id==='node-allocation'&&this.allocationMode?{...t,label:'已锁定的三路配水台'}:t);}
   get ridingLift():boolean{return liftCarriesPlayer(this.physical.lift);}
@@ -856,7 +859,7 @@ export class ForestEpisode {
     const say=(text:string,actions?:EpisodeResult['actions']):EpisodeResult=>({accepted:true,text,actions});
     if(!forestEpilogueReady(this.truth))return say('旧门的交接簿还缺记录。先完成碎片同步和实际配水，并在档案里记下位点方向；左侧检修路始终可以返回。');
     if(this.epilogueSealed){
-      if(choice==='epilogue:depart'){this.travel('settlement',810);return say('旧门沿干燥检修坡接回聚落。分配、动物迁徙和碎片记录保留；可找工务人说明，再决定何时收下这段旅程的结语。');}
+      if(choice==='epilogue:depart'){this.travel('settlement',810);return say('你顺着干燥的检修坡回到聚落。该把旧水渠的事告诉工务人了。');}
       return say(this.epilogueNotes,[{id:'epilogue:depart',label:'沿旧门返回聚落'}]);
     }
     if(choice==='epilogue:review'&&!hasEpilogueFlag(this.truth,'reviewed'))this.markEpilogue('reviewed');
@@ -866,7 +869,7 @@ export class ForestEpisode {
         {eventId:'episode.epilogue.quest',type:'quest_stage_set',payload:{questId:'ch01_underground_water_allocation',stageId:'completed',
           stageOrdinal:(this.truth.quests.ch01_underground_water_allocation?.stageOrdinal??0)+1}},
       ]);
-      return say('你在交接簿中留下本次分配和残缺方向，收好原碎片，卸下旧门内侧的门闩。这里的有限选择已经封存，仍需回村交代；不会因此得到新的力量。',[{id:'epilogue:depart',label:'沿旧门返回聚落'}]);
+      return say('你把配水的安排和辨出的方向记在簿上，收起碎片，抽开门闩。旧门通了。',[{id:'epilogue:depart',label:'沿旧门返回聚落'}]);
     }
     return say(this.allocationSummary+SITE_LEAD_TEXT+'成年动物与幼体的迁徙记录仍在。修复没有抹去旧改道的代价；封存本次记录后，可以拆下内侧门闩回村。',
       [{id:hasEpilogueFlag(this.truth,'reviewed')?'epilogue:seal':'epilogue:review',label:hasEpilogueFlag(this.truth,'reviewed')?'封存本次选择并打开旧门':'核对本次分配与碎片记录'}]);
@@ -889,10 +892,9 @@ export class ForestEpisode {
     const say=(text:string,actions?:EpisodeResult['actions']):EpisodeResult=>({accepted:true,text,actions,speaker:'工务人'});
     if(!this.epilogueSealed||!this.hasLead('worker'))return say('先封存地下记录，再说明旧改道和这次分配取舍；现在仍可继续调查。');
 
-    return say(this.allocationSummary+
-      (this.returnObserved?'你把这次回访写进了旅途笔记。水路暂时有了安排，但被移走的代价仍需有人承担。森林之外还有断开的位点，你可以留下继续查证，也可以为以后的旅途做准备。':
-      '这不是最后的修复。饮水、湿地和来往补给，总得有人继续照看。你带回的旧账我们已经知道，接下来不能再把代价藏起来。准备好把这次调查记作一段结束了吗？')+
-      '原碎片仍在你手中；床位和旧练习照常保留，没有额外报酬或能力奖励。',
+    return say(this.returnObserved
+      ? '碎片你收好。要去找林子外头那些刻印，就带着它。想多待几天也行，你那张床还留着。'
+      : '旧账我记下了。以后再动水渠，得叫上游下游的人都来。你那本笔记，这一页可以写完了吧？',
       this.returnObserved?[{id:'epilogue:recap',label:'重读本次回访结语'}]:[{id:'epilogue:return',label:'记下回访与下一段旅程'}]);
   }
   hasLead(flag:SiteLeadFlag):boolean{return hasSiteLead(this.truth,flag);}
@@ -910,7 +912,7 @@ export class ForestEpisode {
       payload:{flagId:'forest.episode.lead.'+flag,value:true,scope:'global'}},...extra]);
   }
   private siteLeadInteraction(target:'archive'|'worker'|'hermit',choice?:string):EpisodeResult{
-    const say=(text:string,actions?:EpisodeResult['actions'],speaker?:string):EpisodeResult=>({accepted:true,text,actions,speaker});
+    const say=(text:string,actions?:EpisodeResult['actions'],speaker?:string,systemNote?:string):EpisodeResult=>({accepted:true,text,actions,speaker,systemNote});
     if(!this.allocationMode)return say('先让已选择的三路配水实际生效，再查看同步后的位点索引。');
     if(target==='archive'){
       const history={id:'lead:history',label:'重读旱季改道记录'},inspect={id:'lead:inspect',label:'查看同步后的位点索引'};
@@ -929,16 +931,22 @@ export class ForestEpisode {
     }
     if(!this.hasLead('recorded'))return say('先在地下档案把位点索引的残缺方向记下来。');
     if(target==='worker'){
-      if(choice==='lead:report')this.markLead('worker');
-      return say(this.allocationSummary+(this.hasLead('worker')?
-        '原来旱季改道的账还留着。我们不能只说水轮修好了，就装作下游没有承受代价。这次分配我记下了，往后要修哪里，还得让受影响的人一起商量。远方的刻线我看不懂，你可以带去问隐士。':
-        '你从地下带回了记录？说说旧水路为什么改过，以及这次你让哪一路优先。')+
-        (this.allocationMode==='wetland_priority'?'分时取水牌先留着，灌溉不足的担心也不能略过。':'')+'维修报酬已结清，不重复发放。',
+      const firstReport = choice === 'lead:report' && !this.hasLead('worker');
+      if (firstReport) this.markLead('worker');
+      const waterNews: Record<AllocationMode, string> = {
+        settlement_priority: '村里的田有水了，可湿地的水还在退。得留心那边的兽群往哪儿走。',
+        wetland_priority: '湿地总算有水了。村口的分时取水牌还得挂着，田里的水也得省着用。',
+        road_trade_priority: '商路有水了，药材和盐能运过来。村里和湿地都只分到一点水。',
+      };
+      const reply = firstReport ? waterNews[this.allocationMode] + ' 那些刻线我认不得，你拿给隐士看看。'
+        : this.hasLead('worker') ? '水渠的事我记下了。你还有什么想问的？'
+        : '你找到旧水账了？跟我说说，那年水改去了哪儿？这回你先给哪边放了水？';
+      return say(reply,
         this.hasLead('worker')?(this.epilogueSealed?[{id:'epilogue:recap',label:this.returnObserved?'重读本次回访结语':'查看回访结语'}]:undefined):[{id:'lead:report',label:'说明旧改道与本次取舍'}],'工务人');
     }
     if(choice==='lead:interpret')this.markLead('hermit');
-    return say(this.hasLead('hermit')?SITE_LEAD_HERMIT:'你带回了森林位点的记录？可以给我看看，但我未必认得断线另一端。原来的表达练习也随时可以继续。',
-      [{id:'lead:interpret',label:this.hasLead('hermit')?'再谈远方位点':'请隐士解读位点记录'},{id:'calibrate',label:'继续原来的两词校准'}],'隐士');
+    return say(this.hasLead('hermit')?SITE_LEAD_HERMIT:'森林里那些刻线，你记下来了？给我瞧瞧。断线那头我未必认得。想先练上回的词也行。',
+      [{id:'lead:interpret',label:this.hasLead('hermit')?'再谈远方位点':'请隐士解读位点记录'},{id:'calibrate',label:'继续原来的两词校准'}],'隐士',this.hasLead('hermit')?'施法仍消耗自己的 MP。':undefined);
   }
   get allocationMode():AllocationMode|null{
     const mode=this.truth.world.flags['region:'+MIGRATION_REGION+':forest_water_allocation']?.value;
@@ -1049,7 +1057,7 @@ export class ForestEpisode {
     const coordinator=new PrologueReturnFlowSession(this.session);
     const result=action==='discover'?coordinator.discoverWawa('episode.force.discovery'):
       action==='attune'?coordinator.attuneWawa('episode.force.attunement'):
-        coordinator.groundWawa('episode.force.grounding',{solutionId:FLOW_SOLUTION,promptLevel:1,
+        coordinator.groundWawa('episode.force.grounding',{solutionId:this.flowSolution,promptLevel:1,
           predictedForceContrastCorrect:this.hasForce('predicted'),
           worldOutcomeContribution:!!this.physical.forceStudy&&forceTrialVerified(this.physical.forceStudy),answerVisible:false});
     if(!result.accepted)throw Error('测力器学习记录未提交：'+result.reason);
@@ -1154,7 +1162,12 @@ export class ForestEpisode {
        payload:{questId:'ch01_large_creature_crisis',stageId:'completed',stageOrdinal:(this.truth.quests.ch01_large_creature_crisis?.stageOrdinal??0)+1}},
     ]);
   }
-  get flowControls():ReturnChannelControls{return {gate:this.hasFlow('gate'),sealed:this.hasFlow('sealed'),cleared:this.hasFlow('cleared')};}
+  private get flowSolution(){return this.hasFlow('loosened')?'return_flow.clear_mud':'return_flow.repair_overflow';}
+  get flowControls():ReturnChannelControls{
+    const controls:ReturnChannelControls={gate:this.hasFlow('gate'),sealed:this.hasFlow('sealed'),cleared:this.hasFlow('cleared')};
+    if(this.hasFlow('loosened'))controls.mud={dug:this.hasFlow('dug'),graded:this.hasFlow('graded'),intake:this.hasFlow('intake')};
+    return controls;
+  }
   private markFlow(flag:FlowFlag,extra:SessionEventDraft[]=[]):void{
     this.commit('flow.'+flag,[{eventId:'episode.flow.'+flag,type:'world_flag_set',
       payload:{flagId:'forest.episode.flow.'+flag,value:true,scope:'global'}},...extra]);
@@ -1173,14 +1186,17 @@ export class ForestEpisode {
     return {accepted:true,text:'顺着分出的旧渠走出石室。上游已经有水，分流口却在漏；两块水量标尺分别通向聚落和湿地。身后的检修路随时可以返回。'};
   }
   private advanceReturnFlow():void{
-    const s=this.physical.returnFlow!;advanceReturnChannel(s,this.flowControls);
-    if(this.hasFlow('restored')||!this.hasFlow('inspected')||!returnFlowWorldReady(FLOW_SOLUTION,returnChannelFacts(s,this.flowControls)))return;
-    const actions=[this.hasFlow('inspected')?'inspect_indicator':null,this.hasFlow('gate')?'reseat_gate':null,
-      this.hasFlow('sealed')?'repair_seal':null,this.hasFlow('cleared')?'clear_conduit':null]
-      .filter((a):a is string=>a!==null).map(a=>FLOW_SOLUTION+'.'+a);
+    const s=this.physical.returnFlow!,controls=this.flowControls;
+    advanceReturnChannel(s,controls);
+    if(this.hasFlow('restored')||!this.hasFlow('inspected'))return;
+    const solution=this.flowSolution,world=returnChannelFacts(s,controls);
+    if(!returnFlowWorldReady(solution,world))return;
+    const steps:readonly (readonly [FlowFlag,string])[]=controls.mud
+      ? [['inspected','inspect_indicator'],['loosened','loosen_blockage'],['dug','remove_mud'],['graded','restore_grade'],['intake','clear_intake']]
+      : [['inspected','inspect_indicator'],['gate','reseat_gate'],['sealed','repair_seal'],['cleared','clear_conduit']];
+    const completedActionIds=steps.filter(([flag])=>this.hasFlow(flag)).map(([,action])=>solution+'.'+action);
     const coordinator=new PrologueReturnFlowSession(this.session);
-    const result=coordinator.completeSolution('episode.flow.restore',FLOW_SOLUTION,{
-      completedActionIds:actions,world:returnChannelFacts(s,this.flowControls)});
+    const result=coordinator.completeSolution('episode.flow.restore',solution,{completedActionIds,world});
     if(!result.accepted)throw Error('回流渠结果未提交：'+result.reason);
     this.session=coordinator.session;this.truth=this.session.snapshot();this.markFlow('restored');
   }
@@ -1214,14 +1230,15 @@ export class ForestEpisode {
     return {accepted:true,text:`释放了 ${expression}，消耗 ${execution.paid} MP。关闭面板后观察水落入接水杯；此次有词语说明，不计为无提示掌握。`};
   }
   private calibratePhrase(choice?: string): EpisodeResult {
-    if (this.truth.capabilities.expressionCapacityWords>=2) return {accepted:true,text:'你已经能组成两词表达；不重复提高容量或回复 MP。',speaker:'隐士'};
+    if (this.truth.capabilities.expressionCapacityWords>=2) return {accepted:true,text:'两个词你已经能连起来用了。刻槽不用再调。',systemNote:'容量和当前 MP 均未变化。',speaker:'隐士'};
     if (!this.has('meditated')) return {accepted:true,text:'先在左边坐垫平复呼吸，再回来试着回忆。',speaker:'隐士'};
     if (choice?.trim().toLowerCase()!=='telo') return {accepted:true,choice:'recall',speaker:'隐士',
-      text:choice ? '还没有对上。可以回头看笔记，准备好再试；不扣 MP，也不要求现在完成。' : '先前水壶和石槽旁反复出现的那个词，表示水或液体。你还记得怎样写吗？'};
+      systemNote:choice ? '未消耗 MP。' : undefined,
+      text:choice ? '不是这个。翻翻你的笔记吧，想起来了再来试。' : '水壶上、石槽边，写的都是同一个词。它指水，也指别的液体。你还记得怎么写吗？'};
     if (this.truth.mp.maxMp>phraseContract.resultingState.maxMp || this.truth.capabilities.focusSlots>phraseContract.resultingState.focusSlots)
       return {accepted:false,text:'此存档已有更高阶能力配置；不会覆盖它。暂可使用旁通阀。'};
     this.mark('phrase',[...proposeCapabilityMilestone('episode.phrase',phraseContract).drafts]);
-    return {accepted:true,speaker:'隐士',text:'你记起来了。我们把媒介的两道刻槽重新校准：现在可组成两词表达，最大 MP 按既有进阶规则提高；当前 MP 没有补满。地下标尺中的 lili / suli 分别带有小／少、大／多的宽泛含义；在那套引水框架里，它们只改变长度，不改变威力。'};
+    return {accepted:true,speaker:'隐士',text:'对。两道刻槽调好了，试着把两个词连起来。lili 是小、少，suli 是大、多。用在地下那套引水架上，变的是长短，力道还是一样。',systemNote:'MP 上限提高，当前 MP 不变。'};
   }
   get objective(): string {
     if (this.has('finished')) {
@@ -1236,8 +1253,21 @@ export class ForestEpisode {
       if(this.hasMigration('cleared'))return '出口已疏通；退到旧巢左边的观察处，停留片刻，让成年动物和幼体通过';
       if(this.hasMigration('entered'))return '在左岸观察旧巢和幼体足迹，再用岸上的牵引绳疏通迁徙出口';
       if(this.hasFlow('observed'))return '两路分流已恢复；从回流渠右侧旧渠口调查湿地变化，也可回村查看水口';
-      if(this.hasFlow('restored'))return '两路供水已稳定；靠近回流渠水量标尺，确认聚落和湿地的实际变化';
-      if(this.hasFlow('entered'))return '查看检修牌，扶正溢流闸、补密封、清导管；观察两路水量稳定后再读标尺';
+      if(this.hasFlow('restored'))return '两路水流稳了，去读双路水量标尺。也可以直接从右侧旧渠口去湿地。';
+      if(this.hasFlow('entered')){
+        if(!this.hasFlow('inspected'))return '看看回流渠入口的检修牌。';
+        if(this.hasFlow('loosened')){
+          if(!this.hasFlow('dug'))return '沿旁渠往右，把撬松的淤泥铲走。';
+          if(!this.hasFlow('graded'))return '把旁渠翘起的坡板垫平，让水能流向两道出水槽。';
+          if(!this.hasFlow('intake'))return '清开旁渠进水口，把上游的水引过来。';
+        }else{
+          if(!this.hasFlow('gate')&&!this.hasFlow('sealed')&&!this.hasFlow('cleared'))return '可以动手修旧闸，也可以在检修牌旁撬开旁渠。';
+          if(!this.hasFlow('gate'))return '去扶正溢流闸。';
+          if(!this.hasFlow('sealed'))return '修补分流口的密封。';
+          if(!this.hasFlow('cleared'))return '清理双路导管，让水流向两边。';
+        }
+        return '在回流渠等水流到两边，留意双路水量标尺。';
+      }
       if(this.hasRoom('reported'))return '高位水路已交接；沿永久梯回到顶层，从支渠前往回流湿地';
       if(this.hasRoom('exited'))return '已沿回流道返回工坊；回聚落告诉工务人水路的变化';
       if(this.hasRoom('return_open'))return '回流道永久梯已放下；从顶层出口返回工坊，或乘升降机回访下层';
@@ -1357,40 +1387,65 @@ export class ForestEpisode {
           if(this.hasLead('recorded'))return this.siteLeadInteraction('worker',choice);
           return say(this.allocationSummary+(this.allocationMode==='settlement_priority'?
           '饮水和庄稼暂时稳了，但不能把湿地退水当成没有代价。':
-          this.allocationMode==='wetland_priority'?'水口已经挂出分时取水牌；粮食摊担心灌溉不足，但这一阶段还没有改动交易价格。':
-          '水口只保留最低供水，商路补给线开始通水。商队和新路线还需要后续调查。')+'维修报酬已结清，不重复发放。','工务人');
+          this.allocationMode==='wetland_priority'?'水口已经挂出分时取水牌，粮食摊还在担心灌溉的水不够。':
+          '水口只能勉强够用，商路那边倒是开始通水了。那条路怎么样，还得去看看。'),'工务人');
         }
         if(this.hasRoom('exited')){
           if(this.hasFlow('restored')){
             if(!this.hasRoom('reported'))this.markRoom('reported');
-            return say('公共水口又有稳定的水了，湿地那一路也没有被截走。你修的不是临时水盆，而是两条供水路。地下旧渠还需要调查；这次没有新的报酬或能力解锁，碎片仍由你保管。','工务人');
+            return say('公共水口又有水了，湿地那一路也通着。地下的旧渠，还得接着查。','工务人');
           }
           if(!this.hasRoom('reported'))this.markRoom('reported');
-          return say('回流道的检修梯已经放下了？那就不用每次绕过两层水阀。上层水路重新可用，下一步得查清它通往哪里。那枚碎片仍先留在你手里；旧矿道还没有安全通路。报酬和床位已经结清，不重复发放。','工务人');
+          return say('检修梯放下来了？往后不用再绕两层水阀了。上面的水路通向哪里，还得查清楚。旧矿道先别进去，那里还不安全。','工务人');
         }
-        if (this.has('finished')) return say('屋里给你留了床位。水轮运转正常，林中的路也随时向你敞开。', '工务人');
+        if (this.has('finished')) return say('水轮的活儿辛苦了。屋里留着你的床位。', '工务人');
         if (this.has('debrief')) {
           const e = this.truth.economy;
           this.mark('finished', [{ eventId: 'episode.reward', type: 'economy_wallet_changed', payload: {
             expectedWalletRevision: e.walletRevision, nextWalletRevision: e.walletRevision + 1, coinDelta: 8, nextCoin: e.coin + 8 } },
             { eventId: 'episode.lodging', type: 'world_flag_set', payload: { flagId: 'forest.settlement.lodging_earned', value: true, scope: 'global' } },
             { eventId: 'episode.checkpoint', type: 'checkpoint_set', payload: { checkpoint: { id: 'forest.episode.lodging', sceneId: 'scene.valley.settlement', position: { x: 340, y: this.groundAt(340, 'settlement') - 14 }, revision: this.truth.checkpoint.revision + 1 } } }]);
-          return say('水又进了磨房，明早大家就有面粉。约好的八枚钱，还有今晚的床位，都归你。蓄水廊的检修入口在工坊右侧，现在可以下去看看。把隐士的话记好，什么时候启程由你决定。', '工务人');
+          return say('水又进磨房了，明早能磨面粉。说好的八枚钱，拿着，今晚的床位也留好了。你要找蓄水廊，就从工坊右边的检修口下去。', '工务人');
         }
         if (this.has('medium')) {
           if (!this.has('route')) this.mark('route');
-          return say('不是水轮上的零件。这枚碎片的槽口，与西边林中旧石碑很像。沿聚落西侧小径找那位隐士，他认得一些旧文字。带回来也好，不去也好，维修的功劳仍算你的。', '工务人');
+          return say('这可不是水轮的零件。槽口倒像西边旧石碑上的刻痕。沿村西的小径去找隐士吧，他认得一些旧文字。', '工务人');
         }
-        if (this.has('job')) return say('工坊在东边。木料架有现成木撑；先扶稳轮轴，清淤，再引水。别用蛮力转轮子，让流水自己做工。', '工务人');
-        if (choice === 'accept') { this.mark('job'); return say('那就拜托你了。东边旧工坊的轮轴松了，水渠也堵着。取木撑、扶轮轴、清淤、开闸；工具都在原处。修好回来，我付八枚钱，给你一个床位。', '工务人'); }
-        return { accepted: true, speaker: '工务人', text: '从溪路来的？这里有床位，只是水轮坏了，大家正缺人手。你愿意替我们修一修吗？不用会魔法。', choice: 'work' };
+        if (this.has('repaired')) return say('轮子转稳了，就看看轮轴后的石龛。凸轮会把盖板抬起来。', '工务人');
+        if (this.has('job')) return say('木撑在东边工坊的料架上。扶稳轮轴，清掉渠里的淤泥，再开闸。轮子得靠水带，别硬推。', '工务人');
+        if (choice === 'accept') { this.mark('job'); return say('那就拜托你了。东边工坊的轮轴松了，水渠也堵了。工具都在那儿。修好回来，我给你八枚钱，再留一晚床位。', '工务人'); }
+        return { accepted: true, speaker: '工务人', text: '从溪路来的？东边的水轮坏了，正缺人帮忙。替我们修好，给你八枚钱，再留一晚床位。愿意吗？', choice: 'work' };
       }
       case 'return-channel-road':return this.enterReturnChannel();
-      case 'flow-inspect':
+      case 'flow-inspect':{
         if(!this.hasFlow('inspected'))this.markFlow('inspected');
-        return say('上游是已经接通的自然水路。闸板歪斜、分流口缺密封、两路导管有淤泥。现场留有闸柄、密封纤维和清管杆，可用工具修复，不消耗 MP。标尺统计实际出水，不按按钮次数算完工。');
+        const oldRepair=this.hasFlow('gate')||this.hasFlow('sealed')||this.hasFlow('cleared');
+        if(choice==='mud:loosen'&&!oldRepair&&!this.hasFlow('loosened')){
+          const flow=this.physical.returnFlow!;
+          this.markFlow('loosened');
+          flow.mudCut={openedAt:flow.upstream.tick,water:emptyEpisodeWater()};
+          return say('你用铁钎撬松了旁渠的硬泥。往右几步，把松下来的泥铲走。');
+        }
+        if(this.hasFlow('loosened'))return say('旁渠绕开了坏闸。先铲泥，再把坡板垫向两道出水槽，最后清开上游进水口。');
+        const report=say('闸板歪了，分流口也在漏。主渠得扶正闸板、补接缝、通导管。旁边还有一条埋在泥里的浅渠。');
+        return oldRepair?report:{...report,actions:[{id:'mud:loosen',label:'改走旁渠，用铁钎松泥'}]};
+      }
       case 'flow-gate':case 'flow-seal':case 'flow-clear':{
         if(!this.hasFlow('inspected'))return say('先看左侧检修牌，确认上游、分流口和两路出水的位置。');
+        if(this.hasFlow('loosened')){
+          if(target==='flow-gate'){
+            if(this.hasFlow('dug'))return say('湿泥已经堆在渠边了。');
+            this.markFlow('dug');return say('你铲掉松泥，露出下面的石槽。右边的坡板还翘着。');
+          }
+          if(target==='flow-seal'){
+            if(!this.hasFlow('dug'))return say('石槽里塞满了泥，先把泥铲出来。');
+            if(this.hasFlow('graded'))return say('坡板搭稳了，两边都朝出水槽倾斜。');
+            this.markFlow('graded');return say('你抬起翘板，垫实底下的石块，两道水槽接上了。');
+          }
+          if(!this.hasFlow('graded'))return say('先接好坡板再放水，不然泥水会漫过渠沿。');
+          if(this.hasFlow('intake'))return say('进水口通着。去看两边的水尺吧。');
+          this.markFlow('intake');return say('你掏出堵在进水口的草根。上游的水拐进了旁渠。');
+        }
         const part=target==='flow-gate'?'gate':target==='flow-seal'?'sealed':'cleared';
         if(!this.hasFlow(part))this.markFlow(part);
         return say(part==='gate'?'闸板已扶正，卡扣固定；上游水可以穿过闸口。':
@@ -1402,7 +1457,7 @@ export class ForestEpisode {
         if(this.hasFlow('restored')&&!this.hasFlow('observed'))this.markFlow('observed');
         return say('最近两秒实际出水：聚落 '+rates.supply+'、湿地 '+rates.meadow+'；分流口漏水 '+rates.spill+'（水粒单位）。'+
           (this.hasFlow('restored')?'两路水量已稳定，供水修复已保存。你可以回村查看公共水口；这不等于完成地下秩序节点，也没有授予 wawa 或攻击资格。':
-          '任一路仍未稳定就不结算；检查闸板、密封和导管，关闭面板等水走完渠道。'));
+          this.hasFlow('loosened')?'等水流过旁渠，两边的水尺都有读数再回来。':'检查闸板、密封和导管，等水流到两边的水尺。'));
       }
       case 'flow-spout':
         if(choice?.startsWith('force:'))return this.forceInteraction(choice);
@@ -1579,70 +1634,104 @@ export class ForestEpisode {
         this.travel('settlement', this.physical.place === 'mill' ? 870 : 110); return say('回到聚落。');
       case 'timber':
         if (requireJob()) return say('这是聚落的备用木料。先和工务人商量维修。');
-        if (!this.has('timber')) this.mark('timber');
-        return say(this.has('brace') ? '木撑已经装好，不需要搬更多木料。' : '你拿起一根合适的木撑。把它送到右边水轮的支架处。');
+        if (this.has('brace')) return say('木撑已经装好了。');
+        if (this.has('timber')) return say('木撑带着呢，送到右边的轮轴下去。');
+        this.mark('timber');
+        return say('拿到木撑了。送到右边的轮轴下去。');
       case 'brace':
         if(choice?.startsWith('motion:'))return this.motionInteraction(choice);
         if(this.has('repaired'))return {...say('木撑和轮轴仍然稳固，不必再次维修。支架旁留下了一组关于运动的刻槽。'),
           actions:[{id:'motion:open',label:this.hasMotion('entered')?'继续水轮观察':'查看水轮运动刻槽'}]};
         if (!this.has('timber')) return say('轮轴歪了。先去左侧木料架拿一根木撑。');
-        if (!this.has('brace')) this.mark('brace');
-        return say('木撑顶住了轮轴。现在即使有水冲击，它也不会再左右摆动。');
+        if (this.has('brace')) return say('轮轴撑稳了。');
+        this.mark('brace');
+        return say('木撑顶住了轮轴。');
       case 'silt':
         if (requireJob()) return say('淤泥堵住了水渠。先接受工务人的维修委托。');
-        if (!this.has('cleared')) this.mark('cleared');
-        return say('你用渠边的铲子清出泥块。槽底重新露出来，水能沿坡流向右侧。');
+        if (this.has('cleared')) return say('这段水渠已经清干净了。');
+        this.mark('cleared');
+        return say('淤泥铲开了，水能流过去了。');
       case 'gate':
         if (requireJob()) return say('这里的闸门关系着聚落用水。先问工务人。');
         this.physical.gate = !this.physical.gate;
-        return say(this.physical.gate ? '闸门抬起。留意水是否穿过整段渠道，以及轮轴是否平稳。' : '闸门关闭。剩余水会继续流出，可安全检查支架和水渠。');
+        return say(this.physical.gate ? '闸门开了。看看水能不能带动轮子。' : '闸门关了，渠里的余水还会往下流。');
       case 'medium':
         if (!this.has('repaired')) return say('检修石龛卡在轮轴后的凸轮下。让水轮稳定运转，凸轮才会把盖板抬起。');
-        if (!this.has('medium')) this.mark('medium', ['artifact.ancient_medium_frame', 'artifact.fragment.forest_site'].map(id => ({
+        if (this.has('medium')) return say('石龛已经空了。');
+        this.mark('medium', ['artifact.ancient_medium_frame', 'artifact.fragment.forest_site'].map(id => ({
           eventId: `episode.owns.${id}`, type: 'world_flag_set', payload: { flagId: `owns.${id}`, value: true, scope: 'global' } })));
-        return say('石龛里是一件有裂纹的古代媒介，旁边嵌着一枚森林位点碎片。它们已收进你的行囊，不会因离开地图而丢失。你还不知道怎么使用，也没有因此学会任何词。');
-      case 'hermit':
+        return say('收好了：一件开裂的古代媒介，还有一枚森林位点碎片。找个人问问它们的来历。');
+      case 'hermit': {
         if((this.hasLead('recorded')&&choice===undefined)||choice?.startsWith('lead:'))return this.siteLeadInteraction('hermit',choice);
+        const questions = [{ id: 'hermit:questions', label: '还有些事想问' }];
+        // Optional conversation reads the same story state; it never grants learning or spends MP.
+        if (this.has('intro') && choice?.startsWith('hermit:')) {
+          const topics = [
+            { id: 'hermit:medium', label: '这件媒介还能用吗？' },
+            { id: 'hermit:world', label: '旧文明出了什么事？' },
+            ...(this.has('debrief') ? [
+              { id: 'hermit:lesson', label: '再讲讲 telo 的用法' },
+              { id: 'hermit:fragment', label: '这枚碎片通向哪里？' },
+            ] : []),
+          ];
+          const text = choice === 'hermit:medium' ? '裂口太深，只能承受很小的法术。媒介只是通路，施法还得耗你自己的 MP。休息能恢复 MP，补不好这些裂纹。'
+            : choice === 'hermit:world' ? '旧人抽走维系秩序的能量，光暗和元素的规则便开始失衡。我只知道残留下来的这一部分。'
+            : choice === 'hermit:lesson' && this.has('debrief') ? 'telo 指水，也指液体。你引来了水，它仍会往低处流；槽漏了，就用木楔补。想再试，水槽就在右边，一次要 2 MP。'
+            : choice === 'hermit:fragment' && this.has('debrief') ? '这些碎片属于散落的古代位点。工坊下面的蓄水廊，或许有相同的刻痕。' + (this.has('finished') ? '检修入口就在工坊右边。' : '先回村交代水轮的事，再下去看看。')
+            : '你想问什么？';
+          return { ...say(text, '隐士'), actions: topics.filter(t => t.id !== choice) };
+        }
         if (this.has('debrief') && choice !== undefined) return this.calibratePhrase(choice==='calibrate' ? undefined : choice);
         if (this.has('practiced')) {
-          if (!this.has('debrief')) this.mark('debrief');
-          return {...say('你没有命令水停在空中，而是先看懂坡度，再用木楔补住漏口。telo 在这里指水，也可以指液体；它不是“水必须听我摆布”。媒介只是通路，你自己的 MP 和它的损伤都限制力量。碎片属于散落的位点，地下蓄水廊或许还有同类痕迹。先把修好的水轮交还给村里，之后的路由你选。若想尝试组合表达，可以先去坐垫休息，再回来做一次回忆校准。', '隐士'), choice:'calibrate'};
+          if (this.has('debrief')) return {
+            ...say(this.has('phrase') ? '还想练练？水槽就在右边。有不明白的，问我。' : this.has('meditated') ? '歇好了？想试组合，就先回忆一下水的表达。' : '想试组合的话，先去坐垫歇一会儿，再来找我。水槽也随时能用。', '隐士'),
+            choice: 'calibrate', actions: questions,
+          };
+          this.mark('debrief');
+          return { ...say('水留住了。telo 指水，也指液体。媒介只是通路，施法还要耗你的 MP。先把水轮修好的消息带回村里吧。那枚碎片的线索，也许就在工坊下的蓄水廊。', '隐士'),
+            choice: 'calibrate', actions: questions };
         }
-        if (!this.has('intro')) this.mark('intro');
-        return say('这是旧文明的施术媒介，裂口太深，只能承受很小的表达。旧人抽走维系秩序的能量，光暗与元素的规则便开始失衡；我只知道残留下来的这一部分。先去右边看水槽。我在水壶和槽边写下了它的读音：telo。别急着施法：先看自然水如何沿坡度流动。', '隐士');
+        const firstVisit = !this.has('intro');
+        if (firstVisit) this.mark('intro');
+        return { ...say(firstVisit
+          ? '旧人抽走维系秩序的能量，光暗和元素才会失衡。这件媒介也伤得很重，只能试很小的法术。去右边看看水槽，壶上的字读 telo。'
+          : '水槽在右边。先看水怎么流，再试着用媒介引来一点。', '隐士'), actions: questions };
+      }
       case 'pool': {
         if(choice?.startsWith('water:'))return this.waterStudyInteraction(choice);
         if (!this.has('intro')) return say('石槽旁有陌生文字，先请隐士说明。');
         if (!this.has('observed')) {
           supplyEpisodeWater(this.physical.practice, 32, this.controls('practice')); this.mark('observed');
-          return say('隐士舀来少量自然水：水落入石槽，往低处流；中段有一道漏口。水壶与槽边都标注着同一个读音 telo。先看一会儿，准备好再按 E。', '隐士');
+          return say('看这点水，沿槽往低处流，中间却漏走了。壶上和槽边写的是同一个词：telo。先看看，想好了再试。', '隐士');
         }
         if (!this.has('predicted')) {
-          if (choice === 'downhill') { this.mark('predicted'); return say('对。表达只引来小量水，不会取消重力，也不会修好石槽。接下来按 E 试一次：2 MP、32 个水格；受损媒介只开放这一档。', '隐士'); }
-          if (choice) return say('看看槽底的倾斜，还有中间的缺口。水会受重力影响，不会凭空悬停。再观察后试试，不扣 MP。', '隐士');
+          if (choice === 'downhill') { this.mark('predicted'); return say('对，水还是往低处流。先试一小团，消耗 2 MP；漏口还得另想办法。准备好后，再按 E 施放。', '隐士'); }
+          if (choice) return say('再看看槽底的坡度。重力还在，水可不会停在半空。想一想，再试。', '隐士');
           return { accepted: true, speaker: '隐士', text: '如果在槽左侧引来一小团 telo，它会怎样？', choice: 'predict' };
         }
-        if (this.has('practiced')) return this.has('debrief')?{...say('原练习与水都保留了。可以自选一次收起注音的回忆练习，记录这次实际学到的内容。'),
+        if (this.has('practiced')) return this.has('debrief')?{...say('接水盆里还有水。要不要收起注音，再试着回忆 telo 的用法？'),
           actions:[{id:'water:open',label:this.hasWaterStudy('seen')?'继续水槽复习':'试试水槽回忆练习'}]}:say('接水盆里留住了清水。回去和隐士谈谈你观察到了什么。');
         if (this.physical.practice.cells.some((v, i) => v === 1 && i % 160 < 137)) return say('先等这次水流走完，或去右边用木楔堵住漏口；不要连续灌水。');
-        if (this.truth.mp.currentMp < 2) return say('MP 不足。回隐士旁的坐垫休息，再来练习；不用重开，也不会丢掉碎片。');
+        if (this.truth.mp.currentMp < 2) return say('MP 不足，需要 2 MP。去隐士旁的坐垫歇一会儿。');
         const n = this.physical.casts + 1, mp = this.truth.mp;
         this.commit(`cast.${n}`, [{ eventId: `episode.cast.${n}`, type: 'mp_replaced', payload: { mp: { ...mp, currentMp: mp.currentMp - 2, worldVersion: mp.worldVersion + 1 } } }], 'cast');
         this.physical.casts = n; this.physical.baselineCollected = collectedEpisodeWater(this.physical.practice);
         supplyEpisodeWater(this.physical.practice, 32, this.controls('practice'));
-        return say('telo。掌中的媒介轻轻震动，少量水落入槽内。MP −2。水仍会流进漏口；观察结果，再用旁边的工具处理。');
+        return say('telo。水落进了槽里。MP −2。');
       }
       case 'plug':
         if (!this.has('observed')) return say('槽边放着一枚木楔。先观察石槽里的水。');
-        if (!this.has('plugged')) this.mark('plugged');
-        return say('木楔嵌入漏口。你没有用魔法修好石槽，而是给水补出了一条完整的路。');
+        if (this.has('plugged')) return say('木楔还堵得严实。');
+        this.mark('plugged');
+        return say('漏口堵住了。');
       case 'rest': {
         if (!this.has('intro')) return say('先和隐士打个招呼。');
         if (this.has('debrief') && !this.has('meditated')) this.mark('meditated');
         const mp = this.truth.mp;
-        if (mp.currentMp >= mp.maxMp) return say('你在树下平复呼吸。MP 已满，最大 MP 没有变化。');
+        if (mp.currentMp >= mp.maxMp) return say('MP 已满。');
+        const recovered = Math.min(4, mp.maxMp - mp.currentMp);
         this.commit(`rest.${this.truth.revision}`, [{ eventId: `episode.rest.${this.truth.revision}`, type: 'mp_replaced', payload: { mp: { ...mp, currentMp: Math.min(mp.maxMp, mp.currentMp + 4), worldVersion: mp.worldVersion + 1 } } }], 'mp_recovery');
-        return say('你坐下调整呼吸，恢复了最多 4 MP。媒介的裂纹仍在，不能靠休息提高施法上限。');
+        return say(`歇了一会儿。MP +${recovered}。`);
       }
     }
   }
@@ -1913,7 +2002,12 @@ export class ForestEpisode {
       const regional=(id:string)=>this.truth.world.flags['region:'+PROLOGUE_RETURN_FLOW_REGION_ID+':'+id]?.value;
       if(regional('exit_ladder_lowered')!==true)throw Error('回流渠入口缺少永久梯');
       if(this.hasFlow('observed')&&!this.hasFlow('restored'))throw Error('回流渠尚未稳定');
-      if(this.hasFlow('restored')&&(!this.hasFlow('gate')||!this.hasFlow('sealed')||!this.hasFlow('cleared')||
+      const mudRoute=this.hasFlow('loosened');
+      if(mudRoute!==!!flow.mudCut || mudRoute&&(this.hasFlow('gate')||this.hasFlow('sealed')||this.hasFlow('cleared')) ||
+         this.hasFlow('dug')&&!mudRoute || this.hasFlow('graded')&&!this.hasFlow('dug') || this.hasFlow('intake')&&!this.hasFlow('graded') ||
+         flow.mudCut&&!this.hasFlow('intake')&&flow.mudCut.water.supplied!==0)throw Error('旁渠施工记录不一致');
+      const completedWorks=mudRoute?this.hasFlow('intake'):this.hasFlow('gate')&&this.hasFlow('sealed')&&this.hasFlow('cleared');
+      if(this.hasFlow('restored')&&(!completedWorks||regional('return_flow_solution_id')!==this.flowSolution||
         regional('settlement_supply_stable')!==true||regional('wet_meadow_restored')!==true||
         this.truth.quests.ch01_return_flow?.stageId!=='completed'))throw Error('回流渠供水凭证不一致');
     }

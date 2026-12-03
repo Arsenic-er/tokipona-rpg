@@ -1,8 +1,13 @@
+import type {ForestEpisode} from '../../src/game/forest-episode';
 import {wetlandReadyFixture} from './forest-wetland-fixture';
 import {actEpisode as act,approachEpisode as approach,tickEpisode as tick} from './forest-cistern-fixture';
 /** Every gate is earned through normal play, not forged flags, locations or learning grants. */
 export function shardSyncReadyFixture(words=true,archive=true){
- const g=wetlandReadyFixture(false);
+ return advanceToShardCradle(wetlandReadyFixture(false),words,archive);
+}
+export function advanceToShardCradle(g:ForestEpisode,words=true,archive=true){
+ const startPlace=g.state.place;
+ if(startPlace!=='return-channel'||!g.hasFlow('observed'))throw Error('Shard route requires an observed restored channel');
  if(words){
   act(g,'flow-spout','force:observe');tick(g,240);
   g.interact('flow-spout','force:attune');g.interact('flow-spout','force:predict:wawa:more');tick(g,120);

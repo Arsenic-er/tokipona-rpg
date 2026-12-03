@@ -18,6 +18,7 @@
     "assets:release": "node --experimental-strip-types scripts/assets/gate-runtime-assets.ts",
     "acceptance:cohort": "node --experimental-strip-types --experimental-transform-types scripts/acceptance/evaluate-prologue-playtest-cohort.ts",
     "acceptance:cohort:merge": "node --experimental-strip-types --experimental-transform-types scripts/acceptance/merge-prologue-playtest-cohort.ts",
+    "acceptance:forest-return": "vitest run --config vitest.release.config.ts scripts/acceptance/forest-playable-routes.release.ts src/acceptance/forest-return-handoff.test.ts --reporter=verbose",
     "acceptance:three-hour": "vitest run --config vitest.release.config.ts --reporter=verbose",
     "release:check": "pnpm run acceptance:three-hour && node --experimental-strip-types --experimental-transform-types scripts/release/check-public-release-readiness.ts",
     "typecheck": "tsc -b --pretty false",

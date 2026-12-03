@@ -20,25 +20,66 @@ async function walk(p:Page,x:number,label:string){
  finally{await p.keyboard.up(k);await advance(p,400);}
  await expect(p.locator('[data-ep="prompt"]')).toHaveText('E · '+label);await p.keyboard.press('e');
 }
-test('seal explicitly, use the old door, report and confirm return, then freely revisit',async({page:p})=>{
- test.setTimeout(180000);const errors:string[]=[];p.on('pageerror',e=>errors.push(e.message));await start(p);const before=await saved(p);
- await open(p);expect((await saved(p)).session).toEqual(before.session);await action(p,'核对本次分配与碎片记录');
+for(const [route,file] of [
+ ['return_flow.repair_overflow','../water-allocation/ready.json'],
+ ['return_flow.clear_mud','mud-allocation-ready.json'],
+] as const)test(`route water, record the lead, seal the old door and confirm return in one journey: ${route}`,async({page:p})=>{
+ test.setTimeout(210000);
+ const errors:string[]=[];
+ p.on('pageerror',e=>errors.push(e.message));
+ await start(p,file);
+ const before=await saved(p);
+ const routeFlag='region:valley_prologue:return_flow_solution_id';
+ const checkRoute=(s:typeof before)=>{
+  expect(s.session.state.world.flags[routeFlag]?.value).toBe(route);
+  expect(s.session.eventLedger.filter((e:any)=>e.type==='world_flag_set'&&e.payload.flagId==='return_flow_solution_id').map((e:any)=>e.payload.value)).toEqual([route]);
+ };
+ checkRoute(before);
+ await expect(canvas(p)).toHaveAttribute('data-allocation','unvisited');
+ await expect(canvas(p)).toHaveAttribute('data-lead','unvisited');
+ await open(p);
+ await action(p,'预览：湿地优先');
+ await action(p,'确认：湿地优先');
+ await advance(p,15000);
+ await expect(canvas(p)).toHaveAttribute('data-allocation-delivered','20,80,20');
+ await expect(canvas(p)).toHaveAttribute('data-allocation','committed');
+
+ await walk(p,256,'旱季配水档案');
+ await action(p,'查看同步后的位点索引');
+ await action(p,'记下残缺方向与配水取舍');
+ await expect(canvas(p)).toHaveAttribute('data-lead','recorded');
+ await action(p,'继续');
+ await walk(p,416,'封闭的聚落旧门');
+ await expect(canvas(p)).toHaveAttribute('data-epilogue','unvisited');
+ await action(p,'核对本次分配与碎片记录');
  await expect(canvas(p)).toHaveAttribute('data-epilogue','reviewed');const reviewed=await saved(p);await advance(p,1000);expect((await saved(p)).physical).toEqual(reviewed.physical);
- await p.screenshot({path:dir+'/review-desktop.png'});await action(p,'继续');await reload(p);await open(p);
+ if(route==='return_flow.repair_overflow')await p.screenshot({path:dir+'/review-desktop.png'});await action(p,'继续');await reload(p);await open(p);
  await action(p,'封存本次选择并打开旧门');await expect(canvas(p)).toHaveAttribute('data-epilogue','sealed');
  const sealed=await saved(p);expect(sealed.physical.place).toBe('order-node');expect(resources(sealed)).toEqual(resources(before));
  await action(p,'继续');await p.keyboard.press('j');await expect(p.getByRole('dialog',{name:'章节笔记'})).toContainText('分配与线索已封存');
  await advance(p,800);expect((await saved(p)).physical).toEqual(sealed.physical);await p.getByRole('button',{name:'回到旅途',exact:true}).click();
  await reload(p);await open(p);await action(p,'沿旧门返回聚落');await action(p,'继续');expect((await saved(p)).physical.place).toBe('settlement');
  await expect(canvas(p)).toHaveAttribute('data-epilogue','sealed');await walk(p,344,'工务人');
- await action(p,'说明旧改道与本次取舍');await action(p,'查看回访结语');
- await expect(canvas(p)).toHaveAttribute('data-epilogue','sealed');await p.screenshot({path:dir+'/return-confirm-desktop.png'});
+ await action(p,'说明旧改道与本次取舍');
+ await reload(p);
+ await expect(canvas(p)).toHaveAttribute('data-lead-worker','true');
+ await expect(canvas(p)).toHaveAttribute('data-epilogue','sealed');
+ await open(p);
+ await action(p,'查看回访结语');
+ await expect(canvas(p)).toHaveAttribute('data-epilogue','sealed');if(route==='return_flow.repair_overflow')await p.screenshot({path:dir+'/return-confirm-desktop.png'});
  await action(p,'记下回访与下一段旅程');await expect(canvas(p)).toHaveAttribute('data-epilogue','returned');
- const done=await saved(p);expect(resources(done)).toEqual(resources(before));
+ const done=await saved(p);
+ expect(done.session.sessionId).toBe(before.session.sessionId);
+ expect(done.session.eventLedger.slice(0,before.session.eventLedger.length)).toEqual(before.session.eventLedger);
+ expect(done.session.state.world.flags['region:valley_prologue:forest_water_allocation'].value).toBe('wetland_priority');
+ expect(resources(done)).toEqual(resources(before));
  expect(done.session.eventLedger.filter((e:any)=>e.type==='prologue_return_observation_committed')).toHaveLength(1);
  for(const f of ['range_trial_permission','attack_capacity_calibration_complete','first_attack_signature_available'])expect(done.session.state.world.flags['global:'+f]?.value).not.toBe(true);
  await action(p,'重读本次回访结语');expect((await saved(p)).session).toEqual(done.session);await action(p,'继续');await reload(p);
- writeFileSync(dir+'/browser-returned.json',JSON.stringify(await saved(p)));
+ const resumed=await saved(p);checkRoute(resumed);
+ expect(resumed.session.eventLedger.filter((e:any)=>e.type==='prologue_return_observation_committed')).toHaveLength(1);
+ writeFileSync(dir+(route==='return_flow.clear_mud'?'/browser-returned-mud.json':'/browser-returned.json'),JSON.stringify(resumed));
+ if(route==='return_flow.clear_mud'){expect(errors).toEqual([]);return;}// The door revisit and atlas are shared by both routes.
  await expect(p.getByRole('dialog',{name:'小章节结算',exact:true})).not.toBeVisible();
  await walk(p,814,'旧门通往地下档案');expect((await saved(p)).physical.place).toBe('order-node');
  await p.screenshot({path:dir+'/door-revisit.png'});await open(p);await action(p,'沿旧门返回聚落');await action(p,'继续');

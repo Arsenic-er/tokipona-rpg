@@ -18,6 +18,8 @@ import { cisternEntrySolid } from './world/forest-cistern-entry';
 import { episodeViewport } from './visual/forest-episode-viewport';
 import { WINDOW_EXPRESSIONS, type WindowExpression } from './world/forest-cistern-window';
 import type { TeloCastPlan } from './spells/cast-plan';
+import { interactionPresentation, playerBubblePosition, rememberFeedback } from './visual/forest-interaction-presentation';
+import { loadLocalWorkerPortraitFromDocument } from './visual/browser-local-worker-portrait';
 
 const params = new URLSearchParams(location.search), rawSlot = params.get('practice');
 const practice = rawSlot !== null && /^[0-9a-f]{32}$/.test(rawSlot);
@@ -53,7 +55,8 @@ root.innerHTML = `<canvas width="640" height="360" tabindex="0" data-surface="ga
   <header><section><small>第一章 · 水往何处 / ${practice ? '临时旅程' : '水轮与碎片'}</small><h1 data-ep="place"></h1><p data-ep="stats"></p></section>
     <nav><button data-ep="journal">任务日志 J</button><button data-ep="mute" aria-pressed="false">声音 开</button><button data-ep="pause">暂停 Esc</button></nav></header>
   <output class="ep-prompt" data-ep="prompt"></output><output class="ep-status" data-ep="save"></output>
-  <dialog class="ep-talk" aria-label="人物对话"><h2></h2><p></p><div class="ep-actions"></div></dialog>
+  <aside class="ep-bubble" data-ep="bubble" role="status" aria-label="物品反馈" aria-live="polite" aria-atomic="true" hidden><small>旅途见闻</small><p></p></aside>
+  <dialog class="ep-talk" aria-label="人物对话"><figure class="ep-portrait" hidden></figure><div class="ep-talk-content"><h2></h2><p></p><small data-ep="talk-note" hidden></small><div class="ep-actions"></div><small class="ep-talk-help" hidden>Enter 确认当前选项 · Esc 暂别</small></div></dialog>
   <dialog class="ep-journal" aria-label="章节笔记"><h2>水轮与碎片 · 任务日志</h2><p data-ep="notes"></p><div class="ep-actions"><button data-ep="close-notes">回到旅途</button><button data-ep="backup">导出存档</button></div></dialog>
   <dialog class="ep-pause" aria-label="暂停"><h2>暂停</h2><p>A/D 或方向键移动，按住从走加速到跑；空格/W 跳跃。E 与身边的人或物互动。滚轮缩放，鼠标轻微带动视野，0 恢复镜头。J 看笔记。对话和离开窗口时暂停。</p><p>每个重要步骤与场景切换自动保存。临时旅程不改主进度。</p><div class="ep-actions"><button data-ep="resume">继续游戏</button><button data-ep="retry-save">重试保存</button><button data-ep="new-practice">临时重玩</button></div></dialog>
   <dialog class="ep-ending" aria-label="小章节结算"><h2>水轮与碎片 · 小节完成</h2><p data-ep="ending"></p><div class="ep-actions"><button data-ep="free-roam">继续在本地走走</button><button data-ep="ending-backup">导出存档</button><button data-ep="ending-practice">临时重玩</button></div><p>这是第一章的一个可玩小节，不是三小时完整第一章。蓄水室可经校准层、虹吸和升降机抵达顶层，放下回流道永久梯后返回工坊；旧矿道和其他位点尚未开放。</p></dialog>
@@ -63,6 +66,30 @@ const canvas = root.querySelector('canvas')!, ctx = canvas.getContext('2d', { al
 const talk = root.querySelector<HTMLDialogElement>('.ep-talk')!, journal = root.querySelector<HTMLDialogElement>('.ep-journal')!;
 const pause = root.querySelector<HTMLDialogElement>('.ep-pause')!, ending = root.querySelector<HTMLDialogElement>('.ep-ending')!;
 const dialogs = [talk, journal, pause, ending];
+const bubble = get('bubble'), portrait = talk.querySelector<HTMLElement>('.ep-portrait')!;
+let workerPortrait: HTMLImageElement | null = null;
+let bubbleSource: { place: string; x: number } | null = null;
+let feedbackHistory: string[] = [];
+let bubbleSize = { width: 300, height: 100 };
+new ResizeObserver(entries => {
+  const box = entries[0]?.target.getBoundingClientRect();
+  if (box?.width && box.height) bubbleSize = { width: box.width, height: box.height };
+}).observe(bubble);
+void loadLocalWorkerPortraitFromDocument().then(image => {
+  workerPortrait = image;
+  if (image) { image.alt = ''; image.draggable = false; portrait.replaceChildren(image); }
+  portrait.hidden = !image || talk.dataset.presentation !== 'worker-dialogue';
+  talk.dataset.portrait = image ? 'candidate-v0.1' : 'unavailable';
+});
+function hideBubble(): void { bubble.hidden = true; bubbleSource = null; }
+function showBubble(text: string): void {
+  if (talk.open) closeDialog(talk);
+  feedbackHistory = rememberFeedback(feedbackHistory, text);
+  // Keep one live region; repeating a result must not stack bubbles or announcements.
+  if (bubble.querySelector('p')!.textContent !== text) bubble.querySelector('p')!.textContent = text;
+  bubbleSource = { place: game.state.place, x: game.player.position.x };
+  bubble.hidden = false;
+}
 let windowPreviewPlan: TeloCastPlan | null = null;
 const keys = new Set<string>(), touches = new Set<string>();
 let focusLost = false, ready = false, saved = true, endedThisVisit = false, lastSaveTick = game.state.tick;
@@ -73,13 +100,13 @@ let camera = initializeForestCamera(cameraContract, game.player, cameraBounds), 
 const mouseCamera = new ForestMouseCamera(cameraBounds), gait = new ForestTravelerGait();
 const blocked = () => !ready || focusLost || document.hidden || dialogs.some(d => d.open) || atlas.open;
 const atlas = new ForestMap(root, { storage, suffix,
-  canOpen: () => !blocked(), suspend: clearInput, resume: () => { clearInput(); canvas.focus(); },
+  canOpen: () => !blocked(), suspend: () => { hideBubble(); clearInput(); }, resume: () => { clearInput(); canvas.focus(); },
   returnShortcut:()=>game.hasRoom('return_open'),epilogueShortcut:()=>game.epilogueSealed,
 });
 bindForestMouseCamera(canvas, mouseCamera, blocked);
 function clearInput(): void { keys.clear(); touches.clear(); }
 function closeDialog(d: HTMLDialogElement): void { d.close(); windowPreviewPlan=null; clearInput(); canvas.focus(); }
-function showDialog(d: HTMLDialogElement): void { clearInput(); d.showModal(); d.querySelector('button')?.focus(); }
+function showDialog(d: HTMLDialogElement): void { hideBubble(); clearInput(); d.showModal(); d.querySelector('button')?.focus(); }
 function sound(): void {
   if (muted) return;
   try {
@@ -106,8 +133,18 @@ function save(): void {
 function renderResult(result: EpisodeResult, target: EpisodeTarget): void {
   if(result.resumeWorld){if(talk.open)closeDialog(talk);else{clearInput();canvas.focus();}return;}
   windowPreviewPlan=null;
+  const presentation = interactionPresentation(result, target);
+  if (presentation === 'player-bubble') { showBubble(result.text); sound(); return; }
+  hideBubble();
+  talk.dataset.presentation = presentation;
+  portrait.hidden = presentation !== 'worker-dialogue' || !workerPortrait;
+  talk.querySelector<HTMLElement>('.ep-talk-help')!.hidden = presentation !== 'worker-dialogue';
+  talk.dataset.advance = String(presentation === 'worker-dialogue' && !result.choice && !result.actions?.length);
   talk.querySelector('h2')!.textContent = result.speaker ?? '旅途见闻';
   talk.querySelector('p')!.textContent = result.text;
+  const note = get('talk-note');
+  note.textContent = result.systemNote ?? '';
+  note.hidden = !result.systemNote;
   const actions = talk.querySelector('.ep-actions')!; actions.replaceChildren();
   const button = (text: string, fn: () => void) => { const b = document.createElement('button'); b.textContent = text; b.onclick = fn; actions.append(b); return b; };
   if (result.choice === 'work') button('答应维修，换取落脚', () => choose('accept'));
@@ -289,7 +326,7 @@ function interact(): void {
   if(game.state.climb||game.ridingLift){clearInput();canvas.focus();return;}
   renderResult(result, target.id);
 }
-function resetCamera(): void { Object.assign(cameraBounds,episodeBounds(game.state.place)); camera = initializeForestCamera(cameraContract, game.player, cameraBounds); mouseCamera.reset(); gait.reset(); lastPlace = game.state.place; clearInput(); }
+function resetCamera(): void { hideBubble(); Object.assign(cameraBounds,episodeBounds(game.state.place)); camera = initializeForestCamera(cameraContract, game.player, cameraBounds); mouseCamera.reset(); gait.reset(); lastPlace = game.state.place; clearInput(); }
 function updateMap(): void {
   const p = game.player, place = game.state.place;
   const kind = place === 'mill' ? 'mill' : 'practice';
@@ -316,22 +353,22 @@ function updateMap(): void {
 }
 function notes(): string {
   const items = [game.has('job') ? '已接下水轮维修，约定报酬 8 枚钱和一晚床位。' : '尚未与工务人约定工作。',
-    game.has('repaired') ? '木撑、清淤、引水：水轮经过连续稳定运行确认。' : '水轮尚未完成稳定运行确认。',
-    game.has('medium') ? '行囊 · 受损古代媒介 / 森林位点碎片（永久剧情物，不出售、不丢弃）。' : '还没有取得古代媒介。',
-    game.has('intro') ? '隐士见闻 · 旧文明抽取消耗维系世界秩序的能量；媒介并不等于力量源头。MP 与媒介损伤共同限制施法。' : '',
+    game.has('repaired') ? '轮轴已经撑稳，水渠清通，水轮转起来了。' : '水轮还没修好：撑稳轮轴、清淤，再开闸引水。',
+    game.has('medium') ? '行囊 · 受损古代媒介、森林位点碎片。' : '还没有取得古代媒介。',
+    game.has('intro') ? '隐士见闻 · 旧文明抽走了维系秩序的能量，光暗与元素开始失衡。媒介伤得很重，目前只能施很小的法术。' : '',
     game.hasRoom('entered') ? '尺度复习 · 入口回声落稳后，可选旁侧短／长复习槽。自己表达、预览并确认才付 6／10 MP；实际接水后只记录所练词语的理解，不重置原机关。组合能力不足可回隐士校准，MP 不足可坐垫恢复。' : '',
     game.hasLength('lili','completed') ? 'lili · 小／少；这套引水框架中缩短长度，不改变截面或攻击威力。已有一次 H1 场景理解。' : '',
     game.hasLength('suli','completed') ? 'suli · 大／多；这套引水框架中加长长度，须有支撑且水真正到位，不是威力加成。已有一次 H1 场景理解。' : '',
-    game.has('repaired')&&!game.hasMotion('completed') ? '运动刻槽 · 工坊水轮支架旁可观察活动标记与固定支架。隐士实践复盘后可调谐并回忆预测；不自动追认维修为学习证据。' : '',
-    game.hasMotion('completed') ? '运动理解 · tawa：去、移动。已用现场运动验证一次 H1 理解，顺时针只是该水轮的方向，不是词语固定含义；没有开放自由施法或增加 MP、容量、报酬。' : '',
-    game.has('observed') ? '词语笔记 · telo：水／液体。石槽和水壶上重复出现；这只是初次接触，不是熟练掌握。' : '',
-    game.has('practiced') ? '实践 · 先预测，花 2 MP 引来小量水，再用木楔补漏。水仍服从重力。这是受损媒介的单词练习；通过额外校准后可在地下引水窗尝试长度组合，尚未开放自由攻击。' : '',
-    game.has('debrief')&&!game.hasWaterStudy('completed') ? '水槽复习 · 可回隐士右侧练习石槽，主动观察、调谐、收起注音后回忆并预测；确认才花 2 MP，水实际到盆才记录理解，不自动补记旧练习。' : '',
-    game.hasWaterStudy('completed') ? '水槽理解 · 这一次回忆与显化已有 H1 情境提示下的理解证据。旧水和原练习保留；不是稳定掌握，不增加最大 MP、容量或报酬。' : '',
-    game.has('debrief') ? '下一条线索 · 森林碎片与其他古代位点有关。小节结算后，可从工坊右侧进入地下，调查门框、精密引水窗与高位蓄水室。' : '',
+    game.has('repaired')&&!game.hasMotion('completed') ? '运动刻槽 · 水轮支架旁有旧刻槽。' + (game.has('debrief') ? '可以回去观察轮上的标记怎样移动。' : '先完成隐士的练习，再回来看看。') : '',
+    game.hasMotion('completed') ? '词语笔记 · tawa：去、移动。已借水轮练习过一次；顺时针是这座水轮的转向，不是这个词的含义。' : '',
+    game.has('observed') ? '词语笔记 · telo：水／液体。在水壶和石槽旁见过这个词。' : '',
+    game.has('practiced') ? '水槽练习 · 用 telo 引来的水仍往低处流，漏口可以用木楔堵住。一次消耗 2 MP；MP 不足时可在坐垫休息。' : '',
+    game.has('debrief')&&!game.hasWaterStudy('completed') ? '再试一次 · 隐士右侧的石槽可以复习 telo。观察后收起注音，回忆词语，猜猜水会往哪流。确认施放消耗 2 MP。' : '',
+    game.hasWaterStudy('completed') ? 'telo 练习记录 · 借助石槽的提示回忆了词语，引来的水到达了接水盆。还可以继续练习。' : '',
+    game.has('debrief') ? '碎片线索 · 森林碎片与其他古代位点有关。' + (game.has('finished') ? '地下的检修入口在工坊右侧。' : '先回村交代水轮的事，再从工坊右侧的检修入口下去查找。') : '',
     game.has('entry_observed') ? '检修记号 · 左侧检查、右侧绞盘。隔栅由棘爪固定，工具操作不消耗 MP。' : '',
     game.has('entry_surveyed') ? '蓄水廊门框 · 精密引水窗控制侧面检修盖。碎片没有装入或消耗，深处主门尚未开放。' : '',
-    game.has('phrase') ? '两词校准 · 已在隐士处休息并回忆水的表达，按进阶规则开放两词容量；当前 MP 未自动补满，未授予词语掌握。' : '',
+    game.has('phrase') ? '两词校准 · 现在可以尝试组合两个词，仍需留意 MP。' : '',
     game.has('window_inspected') ? '引水窗 · 三档只改长度：16 / 32 / 64 px，截面 12 px；挡板距锚点 20 px。预览阻挡不扣 MP。也可用旁通阀导入已有水。' : '',
     game.has('window_filled') ? `检修盖已开 · ${game.has('window_bypass')?'使用旁通阀，没有语言证据':'显化水实际落进接水杯；有说明的练习不计无提示掌握'}。右侧检修门通往高位蓄水室。` : '',
     game.hasRoom('entered') ? '蓄水室 · 入口检查点只轻恢复一次 MP。按 E 沿东侧检修梯到校准层；途中可按 Esc 暂停。返回再进入不会重复恢复。' : '',
@@ -345,8 +382,7 @@ function notes(): string {
     game.hasRoom('siphon_primed') ? '虹吸已通水 · 接水槽实际达到刻度，右侧下站可启用水力升降机；也可沿原检修梯返回。' : '',
     game.hasRoom('lift_arrived') ? '顶层停靠 · 检查点已保存，不恢复 MP。升降机可双向乘坐；平台不在时先呼叫，靠站后再按 E。左侧绞盘控制回流道永久梯。' : '',
     game.hasRoom('return_open') ? '永久捷径 · 顶层中间出口通往工坊回流道，工坊可沿梯回访顶层。上层水路已可用；碎片、MP 和已有奖励不变。' : '',
-    game.hasFlow('entered') ? '回流湿地 · 顶层支渠可往返。先读检修牌，再扶闸、补密封、清导管；自然水实际穿过两路渠道，关闭面板才能继续流动。' : '',
-    game.hasFlow('restored') ? '持续变化 · 聚落与湿地供水已经修复，回村可见公共水口通水；材料补丁和维修结果永久保存，普通水粒离开场景时冻结。' : '',
+    game.hasFlow('restored') ? '回流渠 · '+(game.hasFlow('loosened')?'水改从新挖的旁渠流过去了。':'旧闸修好了。')+'两路出水都已稳定，聚落的公共水口也重新通了水。' : '',
     game.hasFlow('observed') ? '水量回看 · 已查看两路标尺。这是局部观察，不是正式回访资格；旧渠口通往湿地迁徙浅滩，出水口旁可以观察测力器。沿浅滩可前往地下秩序节点的档案前厅；旧矿道仍未开放。' : '',
     game.hasForce('observed') ? '力度注音 · wawa：强、有力、能量／力量。测力器先后施加两档同方向作用，稳态偏移不同；不是尺寸、水量或方向的改变。只有主动回忆、预测并验证后才记录场景理解，修渠和动物事件不算学习证据。' : '',
     game.hasForce('completed') ? '力度理解 · 已完成一次 H1 情境提示下的非战斗测力练习。不是无提示掌握、熟练输出或攻击解锁，没有增加 MP、容量、钱或掉落。' : '',
@@ -365,11 +401,15 @@ function notes(): string {
     game.archiveRigNotes,
     game.leadNotes ? '位点索引 · '+game.leadNotes : '',
     game.epilogueNotes ? '尾声与回访 · '+game.epilogueNotes : '',
-    game.hasRoom('reported') ? '工务人交接 · 已说明水路变化，不重复领取报酬。旧矿道仍需后续安全调查，当前未开放。' : '',
+    game.hasRoom('reported') ? '回村交代 · 工务人知道了水路的变化。旧矿道还不安全，暂时不能走。' : '',
     game.has('finished') ? '已领取 · 8 枚钱、一晚床位。小节完成，可继续回访地上地点，或从工坊进入地下检修入口。' : ''];
   return `${game.objective}\n\n${items.filter(Boolean).join('\n\n')}`;
 }
-function openNotes(): void { if (blocked()) return; get('notes').textContent = notes(); showDialog(journal); }
+function openNotes(): void {
+  if (blocked()) return;
+  get('notes').textContent = notes() + (feedbackHistory.length ? '\n\n本次游玩的观察（临时记录，重新进入后不保留）\n' + feedbackHistory.join('\n') : '');
+  showDialog(journal);
+}
 function maybeEnding(): void {
   if (!game.has('finished') || game.allocationMode !== null || game.state.place !== 'settlement' || endedThisVisit || dialogs.some(d => d.open)) return;
   endedThisVisit = true;
@@ -448,6 +488,13 @@ window.addEventListener('keydown', event => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const k = event.key.toLowerCase();
   if (atlas.key(event)) return;
+  if (talk.open && event.repeat && (k === ' ' || k === 'enter')) { event.preventDefault(); return; }
+  if (talk.open && talk.dataset.presentation === 'worker-dialogue' && k === 'e') {
+    // Repeated opening input cannot accept a choice or spend resources.
+    event.preventDefault();
+    if (!event.repeat && talk.dataset.advance === 'true') { closeDialog(talk); maybeEnding(); }
+    return;
+  }
   if (k === 'escape' && !dialogs.some(d => d.open)) { event.preventDefault(); if (!blocked()) showDialog(pause); return; }
   if (blocked()) return;
   if (k === 'j' && !event.repeat) { event.preventDefault(); openNotes(); return; }
@@ -499,6 +546,18 @@ function draw(now: number): void {
     hud: { health: 100, maxHealth: 100, mp: game.sessionState.mp.currentMp, maxMp: game.sessionState.mp.maxMp, objective: game.objective },
   };
   renderer.draw(ctx, game, renderCamera, view, windowPreviewPlan);
+  if (bubbleSource) {
+    if (blocked() || bubbleSource.place !== game.state.place || Math.abs(p.position.x - bubbleSource.x) > 80) hideBubble();
+    else {
+      const placement = playerBubblePosition(renderCamera,
+        { x: p.position.x, y: p.position.y, width: p.body.width, height: p.body.height },
+        { width: innerWidth, height: innerHeight }, bubbleSize);
+      bubble.hidden = !placement.visible;
+      bubble.style.left = placement.x + 'px'; bubble.style.top = placement.y + 'px';
+      bubble.style.setProperty('--bubble-tail', placement.tailX + 'px');
+      bubble.dataset.side = placement.side;
+    }
+  }
   canvas.dataset.cameraX=String(renderCamera.x);canvas.dataset.cameraY=String(renderCamera.y);
   canvas.dataset.cameraWidth=String(renderCamera.width);canvas.dataset.cameraHeight=String(renderCamera.height);
   if (game.state.tick !== hudTick) { updateHud(); hudTick = game.state.tick; }

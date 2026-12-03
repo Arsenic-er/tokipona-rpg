@@ -6,24 +6,27 @@ participation, or treat the deterministic acceptance runner as playtest data.
 
 ## Current release-certification boundary
 
-The authored N07 return now enters the underground order node. Its runtime
-allocation/epilogue handoff is not implemented, so this command currently
-blocks certification with `underground_handoff_required` and exits `1`:
+The playable forest chapter supports both repairing the overflow gate and opening
+the mud side channel. Run `pnpm run acceptance:forest-return` to check each route
+from its own opening through water delivery, migration, shard synchronization,
+underground allocation, sealing the archive and reporting back in the settlement.
+These automated runs check actual saved progress, including a single player-confirmed
+return receipt; they do not provide human playtime measurements.
 
-```powershell
-pnpm run acceptance:three-hour
-```
-
-It is the release-facing certification gate, not a boundary/unit check. It must
-remain nonzero until the underground runtime handoff exists; it does not certify
-the old-mine threshold, formal qualification, a completed three-hour scenario,
-or human/public release today. Focused runtime tests separately verify that
-completed N07 returns fail closed without mutating the save. Those boundary tests
-are not completed certification and do not authorize release.
+`pnpm run acceptance:three-hour` also includes these routes. Its older whole-chapter
+scenario still tries to return from N07 without the underground handoff and is
+rejected with `underground_handoff_required`. A real forest return can resume the
+coordinator in a focused test; it cannot be substituted into an unrelated save.
+The two forest routes do not establish distinct upstream waterwheel and service-canal
+solutions, formal range qualification, or a public release. A passing peaceful
+mine test in the coordinator does not mean the mine is open in the playable forest UI.
 
 ## Collect a browser sample
 
-Open `rpg.html` and play normally. The browser stores an aggregate-only,
+This exporter currently covers `rpg.html`, the older coordinator interface. Do not
+use its timings as observations of the playable `chapter-one.html` or the Windows
+build. For a coordinator sample, open `rpg.html` and play normally. The browser
+stores an aggregate-only,
 checksummed observation beside the GameSession save under
 `tokipona.rpg.prologue.v0.3.telemetry.playtest`. Save, reload, `pagehide`, and
 companion-first recovery flush this observation without copying the event ledger

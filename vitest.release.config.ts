@@ -3,6 +3,6 @@ import { createTokiponaViteConfig } from "./vite.config.ts";
 
 export default defineConfig(mergeConfig(createTokiponaViteConfig(), {
   test: {
-    include: ["scripts/acceptance/**/*.release.ts"],
+    include: ["scripts/acceptance/**/*.release.ts", "src/acceptance/forest-return-handoff.test.ts"],
   },
 }));
