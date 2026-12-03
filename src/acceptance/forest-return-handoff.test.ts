@@ -1,6 +1,5 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
-import { epilogueReadyFixture } from "../../scripts/testing/forest-epilogue-fixture";
-import { actEpisode } from "../../scripts/testing/forest-cistern-fixture";
+import { beforeAll, describe, expect, it } from "vitest";
+import { playToForestReturnReport } from "../../scripts/testing/forest-return-route";
 import { completedOpeningFixture } from "../../scripts/testing/forest-episode-fixture";
 import { sha256Canonical, type JsonValue } from "../canonical-json";
 import { ForestEpisode, type ForestEpisodeSave } from "../game/forest-episode";
@@ -14,21 +13,10 @@ describe("playable forest return to the prologue coordinator", { timeout: 30_000
   let returned: ForestEpisodeSave;
 
   beforeAll(async () => {
-    // Observe the actual initial save. The fixture and ForestEpisode.begin still perform their normal work.
-    const begin = vi.spyOn(ForestEpisode, "begin");
-    let episode: ForestEpisode;
-    try {
-      episode = epilogueReadyFixture();
-      expect(begin).toHaveBeenCalledTimes(1);
-      opening = begin.mock.calls[0]![0].toSave();
-    } finally {
-      begin.mockRestore();
-    }
-    episode.interact("node-exit", "epilogue:review");
-    episode.interact("node-exit", "epilogue:seal");
-    episode.interact("node-exit", "epilogue:depart");
-    actEpisode(episode, "worker", "lead:report");
-    reported = episode.toSave();
+    const start = completedOpeningFixture();
+    opening = start.toSave();
+    const episode = ForestEpisode.begin(start);
+    reported = playToForestReturnReport(episode, "return_flow.repair_overflow");
     expect((await episode.confirmEpilogueReturn()).accepted).toBe(true);
     returned = episode.toSave();
   }, 90_000);
